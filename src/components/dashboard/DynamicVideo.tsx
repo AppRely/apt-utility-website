@@ -1892,7 +1892,7 @@ export default function DynamicVideo({
   }, [skeletonTimelinePoints]);
 
   const skeletonChartData = useMemo(() => {
-    const rows = new Map<number, Record<string, number | null>>();
+    const rows = new Map<number, { frame: number; [key: string]: number | null }>();
 
     // Fast lookup map for frame-to-frame velocity: objectId -> (frame -> coordinates)
     const coordsLookup = new Map<number, Map<number, [number, number][]>>();
