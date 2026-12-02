@@ -46,6 +46,7 @@ import {
 } from "@/lib/api/getTrajectoryLinkingSuggestions";
 import { getBulkLinkCandidates } from "@/lib/api/getBulkLinkCandidates";
 import { interpolateTrajectory } from "@/lib/api/interpolateTrajectory";
+import { interpolateAllTrajectories } from "@/lib/api/interpolateAllTrajectories";
 import {
   getCoordinateDistance,
   NEXT_LINK_MAX_DISTANCE_PX,
@@ -480,14 +481,26 @@ export default function DynamicVideo({
     setTimeout(() => toast(...args), 0);
   }, [toast]);
   const [isFillingTrajectoryGaps, setIsFillingTrajectoryGaps] = useState(false);
+  const [isFillingAllTrajectoriesGaps, setIsFillingAllTrajectoriesGaps] = useState(false);
+  const isFillingSingleGapRef = useRef(false);
+  const isFillingAllGapsRef = useRef(false);
 
   const fillSelectedTrajectoryGaps = useCallback(async () => {
+    if (
+      isFillingSingleGapRef.current ||
+      isFillingAllGapsRef.current ||
+      isFillingTrajectoryGaps ||
+      isFillingAllTrajectoriesGaps
+    ) {
+      return;
+    }
     const selected = selectedObjects.length === 1 ? selectedObjects[0] : null;
     if (!selected || !projectId) {
       safeToast({ title: "Select one trajectory", description: "Select an object before filling trajectory gaps.", variant: "destructive", duration: 2000 });
       return;
     }
 
+    isFillingSingleGapRef.current = true;
     setIsFillingTrajectoryGaps(true);
     safeToast({ title: "Filling trajectory gaps...", duration: 10000, className: "text-black" });
     try {
@@ -505,9 +518,73 @@ export default function DynamicVideo({
     } catch (error) {
       safeToast({ title: "Interpolation failed", description: error instanceof Error ? error.message : "Unable to fill trajectory gaps.", variant: "destructive", duration: 2500 });
     } finally {
+      isFillingSingleGapRef.current = false;
       setIsFillingTrajectoryGaps(false);
     }
-  }, [currentDisplayFrameRef, projectId, safeToast, selectedObjects]);
+  }, [currentDisplayFrameRef, isFillingAllTrajectoriesGaps, isFillingTrajectoryGaps, projectId, safeToast, selectedObjects]);
+
+  const fillAllTrajectoriesGaps = useCallback(async () => {
+    if (
+      !projectId ||
+      isFillingAllGapsRef.current ||
+      isFillingSingleGapRef.current ||
+      isFillingTrajectoryGaps ||
+      isFillingAllTrajectoriesGaps
+    ) {
+      return;
+    }
+
+    isFillingAllGapsRef.current = true;
+    setIsFillingAllTrajectoriesGaps(true);
+    safeToast({ title: "Filling all trajectory gaps...", duration: 10000, className: "text-black" });
+    try {
+      const response = await interpolateAllTrajectories(Number(projectId));
+      const {
+        total_gaps_filled,
+        total_trajectories_modified,
+        total_frames_created,
+        total_trajectories_found,
+        skipped,
+      } = response.data;
+      const skippedCount = skipped?.length ?? 0;
+
+      if (total_frames_created === 0) {
+        safeToast({
+          title: skippedCount > 0 ? "Interpolation Complete (With Skipped Gaps)" : "Interpolation Complete",
+          description:
+            skippedCount > 0
+              ? `No frames created. Skipped ${skippedCount} incompatible or incomplete gap(s) across ${total_trajectories_found} trajectories.`
+              : `No missing frames found across ${total_trajectories_found} trajectories.`,
+          duration: 3500,
+        });
+      } else {
+        safeToast({
+          title: skippedCount > 0 ? "Trajectories Updated (With Skipped Gaps)" : "All Trajectories Updated",
+          description:
+            skippedCount > 0
+              ? `Filled ${total_gaps_filled} gaps across ${total_trajectories_modified} trajectories (${total_frames_created} frames created). Skipped ${skippedCount} gap(s).`
+              : `Filled ${total_gaps_filled} gaps across ${total_trajectories_modified} trajectories (${total_frames_created} frames created).`,
+          duration: 3500,
+          className: skippedCount > 0 ? "text-amber-700" : "text-green-600",
+        });
+        window.dispatchEvent(
+          new CustomEvent("operationComplete", {
+            detail: { frameId: currentDisplayFrameRef.current },
+          }),
+        );
+      }
+    } catch (error) {
+      safeToast({
+        title: "Batch interpolation failed",
+        description: error instanceof Error ? error.message : "Unable to fill gaps for all trajectories.",
+        variant: "destructive",
+        duration: 3000,
+      });
+    } finally {
+      isFillingAllGapsRef.current = false;
+      setIsFillingAllTrajectoriesGaps(false);
+    }
+  }, [currentDisplayFrameRef, isFillingAllTrajectoriesGaps, isFillingTrajectoryGaps, projectId, safeToast]);
 
   const [clipSuggestions, setClipSuggestions] = useState<TrajectoryClipSuggestion[]>([]);
   const [areClipSuggestionsLoading, setAreClipSuggestionsLoading] = useState(false);
@@ -4070,11 +4147,31 @@ export default function DynamicVideo({
                   <button
                     data-system-guide="menu-fill-selected-gaps"
                     onClick={fillSelectedTrajectoryGaps}
-                    disabled={selectedObjects.length !== 1 || isFillingTrajectoryGaps}
+                    disabled={!projectId || selectedObjects.length !== 1 || isFillingTrajectoryGaps || isFillingAllTrajectoriesGaps}
                     className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-700 transition-all duration-200 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    <span className="text-lg">↗</span>
+                    {isFillingTrajectoryGaps ? (
+                      <Loader2 className="h-4 w-4 animate-spin text-sky-600" />
+                    ) : (
+                      <span className="text-lg">↗</span>
+                    )}
                     <span className="flex-1 text-left">{isFillingTrajectoryGaps ? "Filling trajectory gaps..." : "Fill gaps for current trajectory"}</span>
+                  </button>
+
+                  <button
+                    data-system-guide="menu-fill-all-gaps"
+                    onClick={fillAllTrajectoriesGaps}
+                    disabled={!projectId || isFillingTrajectoryGaps || isFillingAllTrajectoriesGaps}
+                    className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-700 transition-all duration-200 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {isFillingAllTrajectoriesGaps ? (
+                      <Loader2 className="h-4 w-4 animate-spin text-sky-600" />
+                    ) : (
+                      <span className="text-lg">⇶</span>
+                    )}
+                    <span className="flex-1 text-left">
+                      {isFillingAllTrajectoriesGaps ? "Filling all trajectory gaps..." : "Fill gaps for all trajectories"}
+                    </span>
                   </button>
 
                   <div className="border-t border-slate-200 my-1" />
