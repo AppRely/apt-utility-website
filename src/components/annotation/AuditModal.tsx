@@ -24,6 +24,39 @@ import { exportActivityLogs } from "@/lib/api/exportActivityLogs";
 import { getISTDateTimeParts } from "@/lib/utils/formatDateTime";
 import { AuditModalProps, NormalizedObject } from "@/types";
 
+const MAX_INLINE_BULK_ROWS = 10;
+
+type AuditBulkObject = {
+  object_id: number;
+  start_frame?: number;
+  end_frame?: number;
+  gaps_filled?: number;
+  frames_created?: number;
+};
+
+function formatInterpolateAllLabel(
+  object: AuditBulkObject,
+  objectsData: any
+): string {
+  const gaps =
+    object.gaps_filled ??
+    (objectsData?.total_trajectories_modified === 1
+      ? objectsData?.total_gaps_filled
+      : undefined);
+  const frames =
+    object.frames_created ??
+    (objectsData?.total_trajectories_modified === 1
+      ? objectsData?.total_frames_created
+      : undefined);
+
+  if (typeof gaps === "number" && typeof frames === "number") {
+    const gapLabel = gaps === 1 ? "1 gap" : `${gaps} gaps`;
+    const frameLabel = frames === 1 ? "1 frame" : `${frames} frames`;
+    return `Fill all gaps (${gapLabel}, ${frameLabel})`;
+  }
+  return "Fill all gaps";
+}
+
 // Helper to normalize objects based on operation type
 // Returns obj1, obj2, and optionally newObjectId (for break operations)
 function normalizeObjects(
@@ -139,6 +172,7 @@ export default function AuditModal({
   projectId,
 }: AuditModalProps) {
   const [isExporting, setIsExporting] = useState(false);
+  const [expandedLogs, setExpandedLogs] = useState<Record<number, boolean>>({});
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["activityLogs", projectId],
@@ -272,35 +306,122 @@ export default function AuditModal({
                       log.objects_data
                     );
 
-                    const operation = log.operation.toLowerCase();
-                    if (operation === "bulk_delete" || operation === "bulk_link") {
-                      const isBulkLink = operation === "bulk_link";
-                      const objects = log.objects_data?.objects?.length
+                    const operation = (log.operation ?? "").toLowerCase();
+                    const isBulkDelete = operation === "bulk_delete";
+                    const isBulkLink = operation === "bulk_link";
+                    const isInterpolateAll =
+                      operation === "interpolate_all" ||
+                      (operation === "interpolate" &&
+                        log.objects_data?.mode === "all_trajectories");
+
+                    if (isBulkDelete || isBulkLink || isInterpolateAll) {
+                      const allObjects: AuditBulkObject[] = log.objects_data?.objects?.length
                         ? log.objects_data.objects
-                        : (log.objects_data?.object_ids ?? []).map((object_id: number) => ({ object_id }));
-                      return objects.map((object: { object_id: number; start_frame?: number; end_frame?: number }, objectIndex: number) => (
-                        <TableRow key={`${log.activity_id}-${object.object_id}`}>
-                          <TableCell>{objectIndex === 0 ? index + 1 : ""}</TableCell>
-                          <TableCell>
-                            {object.object_id}
-                            {isBulkLink && object.object_id === log.objects_data.master_object_id && (
-                              <span className="ml-1 text-xs font-medium text-teal-700">(master)</span>
-                            )}
-                          </TableCell>
-                          <TableCell>{object.start_frame ?? "-"}</TableCell>
-                          <TableCell>{object.end_frame ?? "-"}</TableCell>
-                          <TableCell>-</TableCell>
-                          <TableCell>-</TableCell>
-                          <TableCell>-</TableCell>
-                          <TableCell>-</TableCell>
-                          <TableCell>
-                            {isBulkLink
-                              ? `Bulk link → ${log.objects_data.master_object_id ?? "-"}`
-                              : "Bulk delete"}
-                          </TableCell>
-                          <TableCell>{renderDateTime(log.activity_updated_at)}</TableCell>
-                        </TableRow>
-                      ));
+                        : (log.objects_data?.object_ids ?? []).map(
+                            (object_id: number) => ({ object_id })
+                          );
+
+                      if (allObjects.length === 0) {
+                        return (
+                          <TableRow key={log.activity_id}>
+                            <TableCell className="text-left font-medium">
+                              {index + 1}
+                            </TableCell>
+                            <TableCell>-</TableCell>
+                            <TableCell>-</TableCell>
+                            <TableCell>-</TableCell>
+                            <TableCell>-</TableCell>
+                            <TableCell>-</TableCell>
+                            <TableCell>-</TableCell>
+                            <TableCell>-</TableCell>
+                            <TableCell>
+                              {isBulkLink
+                                ? `Bulk link → ${log.objects_data?.master_object_id ?? "-"}`
+                                : isBulkDelete
+                                  ? "Bulk delete"
+                                  : "Fill all gaps"}
+                            </TableCell>
+                            <TableCell>
+                              {renderDateTime(log.activity_updated_at)}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      }
+
+                      const isExpanded = !!expandedLogs[log.activity_id];
+                      const hasOverflow =
+                        isInterpolateAll && allObjects.length > MAX_INLINE_BULK_ROWS;
+                      const visibleObjects =
+                        hasOverflow && !isExpanded
+                          ? allObjects.slice(0, MAX_INLINE_BULK_ROWS)
+                          : allObjects;
+
+                      const rows = visibleObjects.map(
+                        (object: AuditBulkObject, objectIndex: number) => (
+                          <TableRow
+                            key={`${log.activity_id}-${object.object_id}-${objectIndex}`}
+                          >
+                            <TableCell>
+                              {objectIndex === 0 ? index + 1 : ""}
+                            </TableCell>
+                            <TableCell>
+                              {object.object_id}
+                              {isBulkLink &&
+                                object.object_id ===
+                                  log.objects_data?.master_object_id && (
+                                  <span className="ml-1 text-xs font-medium text-teal-700">
+                                    (master)
+                                  </span>
+                                )}
+                            </TableCell>
+                            <TableCell>{object.start_frame ?? "-"}</TableCell>
+                            <TableCell>{object.end_frame ?? "-"}</TableCell>
+                            <TableCell>-</TableCell>
+                            <TableCell>-</TableCell>
+                            <TableCell>-</TableCell>
+                            <TableCell>-</TableCell>
+                            <TableCell>
+                              {isBulkLink
+                                ? `Bulk link → ${log.objects_data?.master_object_id ?? "-"}`
+                                : isBulkDelete
+                                  ? "Bulk delete"
+                                  : formatInterpolateAllLabel(
+                                      object,
+                                      log.objects_data
+                                    )}
+                            </TableCell>
+                            <TableCell>
+                              {renderDateTime(log.activity_updated_at)}
+                            </TableCell>
+                          </TableRow>
+                        )
+                      );
+
+                      if (hasOverflow) {
+                        rows.push(
+                          <TableRow key={`${log.activity_id}-toggle`}>
+                            <TableCell />
+                            <TableCell colSpan={9} className="text-xs text-gray-600">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedLogs((prev) => ({
+                                    ...prev,
+                                    [log.activity_id]: !prev[log.activity_id],
+                                  }))
+                                }
+                                className="font-medium text-blue-600 hover:underline"
+                              >
+                                {isExpanded
+                                  ? `Show fewer trajectories (showing all ${allObjects.length})`
+                                  : `Show all ${allObjects.length} modified trajectories (+${allObjects.length - MAX_INLINE_BULK_ROWS} more)`}
+                              </button>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      }
+
+                      return rows;
                     }
 
                     return (
