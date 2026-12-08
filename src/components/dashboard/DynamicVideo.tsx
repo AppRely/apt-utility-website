@@ -55,6 +55,7 @@ import {
   NEXT_LINK_START_THRESHOLD_FRAMES,
 } from "@/lib/trajectoryLinking";
 import { getObjectColor as getSharedObjectColor } from "@/lib/objectColors";
+import { isEditableTarget } from "@/utils/isEditableTarget";
 import { Annotation, TrajectoryFrame, TrajectoryMap, SelectedObjectProps } from "@/types";
 import {
   LineChart, Line as RechartsLine, XAxis, YAxis, CartesianGrid, ResponsiveContainer,
@@ -2866,6 +2867,7 @@ export default function DynamicVideo({
   useEffect(() => {
     if (!mounted) return;
     const handler = (e: KeyboardEvent) => {
+      if (isEditableTarget(e.target)) return;
       const isDialogOpen = sessionStorage.getItem("dialogOpen") === "true";
       if (isDialogOpen) {return;}
       if (e.ctrlKey && e.key === "z" && canUndo) { e.preventDefault(); undoMutation.mutate(); }
@@ -2879,6 +2881,7 @@ export default function DynamicVideo({
   useEffect(() => {
     if (!mounted) return;
     const handler = (e: KeyboardEvent) => {
+      if (isEditableTarget(e.target)) return;
       const isDialogOpen = sessionStorage.getItem("dialogOpen") === "true";
       if (isDialogOpen) return;
       // Check for Ctrl+R (or Cmd+R on Mac)
@@ -3001,6 +3004,7 @@ export default function DynamicVideo({
   useEffect(() => {
     if (!mounted) return;
     const keydownHandler = (e: KeyboardEvent) => {
+      if (isEditableTarget(e.target)) return;
       const isDialogOpen = sessionStorage.getItem("dialogOpen") === "true";
       if (isDialogOpen) { return; }
       const activeEl = document.activeElement;
@@ -3185,6 +3189,7 @@ export default function DynamicVideo({
   useEffect(() => {
     if (!mounted) return;
     const handler = (e: KeyboardEvent) => {
+      if (isEditableTarget(e.target)) return;
       const isDialogOpen = sessionStorage.getItem("dialogOpen") === "true";
       if (isDialogOpen) {return;}
       if (!video) return;

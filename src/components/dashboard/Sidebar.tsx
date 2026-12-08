@@ -30,6 +30,7 @@ import {
   NEXT_LINK_MAX_DISTANCE_PX,
   NEXT_LINK_START_THRESHOLD_FRAMES,
 } from "@/lib/trajectoryLinking";
+import { isEditableTarget } from "@/utils/isEditableTarget";
 
 type SidebarProps = SelectedObjectProps & {
   clipStartFrame: number | null;
@@ -734,6 +735,7 @@ export default function Sidebar({
   // Ctrl+C captures the start frame first and the end frame second.
   useEffect(() => {
     const handleClipShortcut = (event: KeyboardEvent) => {
+      if (isEditableTarget(event.target)) return;
       if (event.defaultPrevented || event.repeat || !event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || event.key.toLowerCase() !== "c") return;
       const activeElement = document.activeElement as HTMLElement | null;
       if (activeElement && (
@@ -772,6 +774,7 @@ export default function Sidebar({
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isEditableTarget(e.target)) return;
       if (isAnyDialogOpen || document.querySelector('[role="dialog"]')) return;
       const activeElement = document.activeElement as HTMLElement | null;
       if (activeElement && (
@@ -837,6 +840,7 @@ export default function Sidebar({
   // Enter key confirmation
   useEffect(() => {
     const handleEnterConfirm = (e: KeyboardEvent) => {
+      if (isEditableTarget(e.target)) return;
       if (e.key !== 'Enter') return;
       if (linkDialogOpen) {
         e.preventDefault();
