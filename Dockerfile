@@ -8,7 +8,7 @@ FROM node:20-alpine AS base
 WORKDIR /app
 
 # Install pnpm and force hoisted node_modules (fixes Windows symlink issues)
-RUN npm install -g pnpm && pnpm config set node-linker hoisted
+RUN npm install -g pnpm@9 && pnpm config set node-linker hoisted
 
 # Copy dependency files for better caching
 COPY package.json pnpm-lock.yaml ./
