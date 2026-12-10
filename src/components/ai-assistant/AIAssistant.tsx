@@ -7,6 +7,35 @@ type Message = {
   id: number;
   role: 'user' | 'assistant';
   content: string;
+  action?: LinkAction;
+  candidateSelection?: CandidateSelection;
+};
+
+type LinkAction = {
+  action_id: string;
+  project_id: number;
+  object_1_id: number;
+  object_1_start: number;
+  object_1_end: number;
+  object_2_id: number;
+  object_2_start: number;
+  object_2_end: number;
+};
+
+type Candidate = {
+  object_id: number;
+  start_frame?: number;
+  start_coordinate?: number[];
+  coordinate_distance?: number;
+  distance?: number;
+};
+
+type CandidateSelection = {
+  selection_id: string;
+  project_id: number;
+  source_object_id: number;
+  source_end_frame?: number;
+  candidates: Candidate[];
 };
 
 const welcomeMessage: Message = {
@@ -14,6 +43,14 @@ const welcomeMessage: Message = {
   role: 'assistant',
   content: "Hi! I'm your APT AI Assistant. How can I help you?",
 };
+
+function getExplicitProjectId(message: string): number | null {
+  const match = message.match(/\bproject\s*[_-]?\s*id\s*[:=]?\s*(\d+)\b/i);
+  if (!match) return null;
+
+  const projectId = Number(match[1]);
+  return Number.isSafeInteger(projectId) ? projectId : null;
+}
 
 function renderMessageContent(content: string): ReactNode {
   const linkPattern = /(\[[^\]]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<]+)/g;
@@ -51,6 +88,8 @@ export default function AIAssistant() {
   const [error, setError] = useState<string | null>(null);
   const [isExpanded, setIsExpanded] = useState(false);
   const [copiedMessageId, setCopiedMessageId] = useState<number | null>(null);
+  const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [selectedCandidate, setSelectedCandidate] = useState<string | null>(null);
   const nextId = useRef(1);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -72,26 +111,101 @@ export default function AIAssistant() {
     setIsLoading(true);
 
     try {
+      const activeProjectId = Number(sessionStorage.getItem('projectId'));
+      const projectId = getExplicitProjectId(message) ?? (
+        Number.isSafeInteger(activeProjectId) ? activeProjectId : null
+      );
       const apiUrl = process.env.NEXT_PUBLIC_AGENT_API_URL || 'http://127.0.0.1:9000';
       const response = await fetch(`${apiUrl.replace(/\/$/, '')}/agent/request`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message }),
+        body: JSON.stringify({ message, project_id: projectId }),
       });
 
-      const data: { success?: boolean; response?: string; error?: string } = await response.json();
+      const data: { success?: boolean; response?: string; error?: string; action_type?: string; action?: LinkAction; candidate_selection?: CandidateSelection } = await response.json();
       if (!response.ok || !data.success || typeof data.response !== 'string') {
         throw new Error(data.error || 'The assistant could not process that request.');
       }
 
       setMessages((current) => [
         ...current,
-        { id: nextId.current++, role: 'assistant', content: data.response as string },
+        {
+          id: nextId.current++,
+          role: 'assistant',
+          content: data.response as string,
+          action: data.action_type === 'confirmation_required' ? data.action : undefined,
+          candidateSelection: data.action_type === 'candidate_selection_required' ? data.candidate_selection : undefined,
+        },
       ]);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Unable to reach the AI assistant.');
     } finally {
       setIsLoading(false);
+    }
+  }
+
+  async function handleLinkAction(actionId: string, operation: 'confirm' | 'cancel', messageId: number) {
+    if (actionLoading) return;
+    setActionLoading(messageId.toString());
+    setError(null);
+    try {
+      const apiUrl = process.env.NEXT_PUBLIC_AGENT_API_URL || 'http://127.0.0.1:9000';
+      const response = await fetch(`${apiUrl.replace(/\/$/, '')}/agent/link/${operation}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action_id: actionId }),
+      });
+      const data: { success?: boolean; response?: string; error?: string } = await response.json();
+      if (!response.ok || typeof data.response !== 'string') {
+        throw new Error(data.error || 'The link action could not be completed.');
+      }
+      setMessages((current) => [
+        ...current,
+        { id: nextId.current++, role: 'assistant', content: data.response as string },
+      ]);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Unable to complete the link action.');
+    } finally {
+      setActionLoading(null);
+      setMessages((current) => current.map((message) => (
+        message.id === messageId ? { ...message, action: undefined } : message
+      )));
+    }
+  }
+
+  async function selectLinkCandidate(selection: CandidateSelection, candidateId: number, messageId: number) {
+    if (actionLoading) return;
+    setSelectedCandidate(`${messageId}:${candidateId}`);
+    setActionLoading(messageId.toString());
+    setError(null);
+    try {
+      const apiUrl = process.env.NEXT_PUBLIC_AGENT_API_URL || 'http://127.0.0.1:9000';
+      const response = await fetch(`${apiUrl.replace(/\/$/, '')}/agent/link/select`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ selection_id: selection.selection_id, candidate_id: candidateId }),
+      });
+      const data: { success?: boolean; response?: string; error?: string; action_type?: string; action?: LinkAction } = await response.json();
+      if (!response.ok || !data.success || typeof data.response !== 'string') {
+        throw new Error(data.error || data.response || 'The candidate could not be selected.');
+      }
+      setMessages((current) => [
+        ...current,
+        {
+          id: nextId.current++,
+          role: 'assistant',
+          content: data.response as string,
+          action: data.action_type === 'confirmation_required' ? data.action : undefined,
+        },
+      ]);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Unable to select the candidate.');
+    } finally {
+      setActionLoading(null);
+      setSelectedCandidate(null);
+      setMessages((current) => current.map((message) => (
+        message.id === messageId ? { ...message, candidateSelection: undefined } : message
+      )));
     }
   }
 
@@ -136,6 +250,43 @@ export default function AIAssistant() {
               <div key={message.id} className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                 <div className={`group relative max-w-[85%] rounded-lg px-3 py-2 text-sm ${message.role === 'user' ? 'bg-primary text-primary-foreground' : 'bg-background text-foreground shadow-sm'}`}>
                   <div className="whitespace-pre-wrap pr-6">{renderMessageContent(message.content)}</div>
+                  {message.action && (
+                    <div className="mt-3 flex gap-2 border-t pt-2">
+                      <button type="button" disabled={actionLoading !== null} onClick={() => void handleLinkAction(message.action!.action_id, 'confirm', message.id)} className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">
+                        {actionLoading === message.id.toString() ? 'Processing…' : 'Confirm Link'}
+                      </button>
+                      <button type="button" disabled={actionLoading !== null} onClick={() => void handleLinkAction(message.action!.action_id, 'cancel', message.id)} className="rounded-md border px-3 py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50">
+                        Cancel Link
+                      </button>
+                    </div>
+                  )}
+                  {message.candidateSelection && (
+                    <div className="mt-3 space-y-2 border-t pt-3">
+                      <p className="text-xs font-medium text-muted-foreground">Choose a candidate to continue</p>
+                      {message.candidateSelection.candidates.map((candidate) => (
+                        <button
+                          key={candidate.object_id}
+                          type="button"
+                          disabled={actionLoading !== null}
+                          onClick={() => void selectLinkCandidate(message.candidateSelection!, candidate.object_id, message.id)}
+                          className={`block w-full rounded-md border px-2.5 py-1.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${selectedCandidate === `${message.id}:${candidate.object_id}` ? 'border-primary bg-primary/10 ring-1 ring-primary/20' : 'border-border bg-background hover:border-primary/50 hover:bg-primary/5'}`}
+                        >
+                          <span className="flex items-center justify-between gap-3 text-sm">
+                            <span className="font-semibold">Object {candidate.object_id}</span>
+                            <span className="text-xs text-muted-foreground">
+                              Distance {typeof (candidate.coordinate_distance ?? candidate.distance) === 'number'
+                                ? (candidate.coordinate_distance ?? candidate.distance)?.toFixed(3)
+                                : '—'}
+                            </span>
+                          </span>
+                          <span className="mt-1 block text-xs text-muted-foreground">
+                            Starts at frame {candidate.start_frame ?? '—'}
+                            {candidate.start_coordinate && ` · (${candidate.start_coordinate.join(', ')})`}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <button type="button" onClick={() => void copyMessage(message)} className="absolute right-1 top-1 rounded p-1 opacity-0 transition-opacity hover:bg-black/10 group-hover:opacity-100" aria-label="Copy message" title="Copy message">
                     {copiedMessageId === message.id ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
                   </button>
