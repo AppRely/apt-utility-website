@@ -8,18 +8,22 @@ type Message = {
   role: 'user' | 'assistant';
   content: string;
   action?: LinkAction;
+  actionType?: 'confirmation_required';
   candidateSelection?: CandidateSelection;
 };
 
 type LinkAction = {
   action_id: string;
   project_id: number;
-  object_1_id: number;
-  object_1_start: number;
-  object_1_end: number;
-  object_2_id: number;
-  object_2_start: number;
-  object_2_end: number;
+  action_kind?: 'interpolation';
+  object_id?: number | null;
+  gap_count?: number;
+  object_1_id?: number;
+  object_1_start?: number;
+  object_1_end?: number;
+  object_2_id?: number;
+  object_2_start?: number;
+  object_2_end?: number;
 };
 
 type Candidate = {
@@ -133,7 +137,10 @@ export default function AIAssistant() {
           id: nextId.current++,
           role: 'assistant',
           content: data.response as string,
-          action: data.action_type === 'confirmation_required' ? data.action : undefined,
+          action: (data.action_type === 'confirmation_required' || data.action_type === 'interpolation_confirmation_required') ? data.action : undefined,
+          actionType: data.action_type === 'interpolation_confirmation_required' || data.action?.action_kind === 'interpolation'
+            ? 'interpolation_confirmation_required'
+            : data.action_type === 'confirmation_required' ? 'confirmation_required' : undefined,
           candidateSelection: data.action_type === 'candidate_selection_required' ? data.candidate_selection : undefined,
         },
       ]);
@@ -144,16 +151,18 @@ export default function AIAssistant() {
     }
   }
 
-  async function handleLinkAction(actionId: string, operation: 'confirm' | 'cancel', messageId: number) {
+  async function handleLinkAction(action: LinkAction, operation: 'confirm' | 'cancel', messageId: number) {
     if (actionLoading) return;
     setActionLoading(messageId.toString());
     setError(null);
     try {
       const apiUrl = process.env.NEXT_PUBLIC_AGENT_API_URL || 'http://127.0.0.1:9000';
-      const response = await fetch(`${apiUrl.replace(/\/$/, '')}/agent/link/${operation}`, {
+      // The backend dispatches link vs. interpolation by the pending action's kind.
+      const endpoint = `/agent/link/${operation}`;
+      const response = await fetch(`${apiUrl.replace(/\/$/, '')}${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action_id: actionId }),
+        body: JSON.stringify({ action_id: action.action_id }),
       });
       const data: { success?: boolean; response?: string; error?: string } = await response.json();
       if (!response.ok || typeof data.response !== 'string') {
@@ -252,11 +261,11 @@ export default function AIAssistant() {
                   <div className="whitespace-pre-wrap pr-6">{renderMessageContent(message.content)}</div>
                   {message.action && (
                     <div className="mt-3 flex gap-2 border-t pt-2">
-                      <button type="button" disabled={actionLoading !== null} onClick={() => void handleLinkAction(message.action!.action_id, 'confirm', message.id)} className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">
-                        {actionLoading === message.id.toString() ? 'Processing…' : 'Confirm Link'}
+                      <button type="button" disabled={actionLoading !== null} onClick={() => void handleLinkAction(message.action!, 'confirm', message.id)} className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">
+                        {actionLoading === message.id.toString() ? 'Processing…' : message.action.action_kind === 'interpolation' ? 'Confirm Interpolation' : 'Confirm Link'}
                       </button>
-                      <button type="button" disabled={actionLoading !== null} onClick={() => void handleLinkAction(message.action!.action_id, 'cancel', message.id)} className="rounded-md border px-3 py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50">
-                        Cancel Link
+                      <button type="button" disabled={actionLoading !== null} onClick={() => void handleLinkAction(message.action!, 'cancel', message.id)} className="rounded-md border px-3 py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50">
+                        {message.action.action_kind === 'interpolation' ? 'Cancel Interpolation' : 'Cancel Link'}
                       </button>
                     </div>
                   )}
