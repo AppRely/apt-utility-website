@@ -182,3 +182,22 @@ When adding an endpoint:
 ## Documentation
 
 See [docs/USER_GUIDE.md](./docs/USER_GUIDE.md) for the complete application workflow, trajectory operations, smart features, video and timeline controls, and keyboard shortcuts.
+
+
+## Running Tests
+
+Frontend tests use **Vitest**, **React Testing Library**, and **jsdom** configured in `vitest.config.ts`, `tests/setup.ts`, and `tsconfig.test.json` (kept isolated from production Next.js compilation).
+
+```bash
+# Run all unit and component tests once
+pnpm test
+
+# Run tests in watch mode
+pnpm run test:watch
+
+# Run tests with V8 coverage report
+pnpm run test:coverage
+
+# Type-check test files via tsconfig.test.json
+pnpm run test:types
+```
