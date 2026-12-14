@@ -1,7 +1,9 @@
 'use client';
 
 import { FormEvent, KeyboardEvent, ReactNode, useEffect, useRef, useState } from 'react';
-import { Bot, Check, Copy, Loader2, Maximize2, MessageCircle, Minimize2, Send, X } from 'lucide-react';
+import { Bot, Check, Copy, Loader2, Maximize2, MessageCircle, Minimize2, Send, X, Settings, KeyRound } from 'lucide-react';
+import Link from 'next/link';
+import { agentApiUrl, AgentApiError, getApiKeyStatus } from '@/lib/agentApi';
 
 type Message = {
   id: number;
@@ -94,6 +96,7 @@ export default function AIAssistant() {
   const [copiedMessageId, setCopiedMessageId] = useState<number | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [selectedCandidate, setSelectedCandidate] = useState<string | null>(null);
+  const [apiStatus, setApiStatus] = useState<'loading' | 'connected' | 'missing' | 'unavailable' | 'unexpected'>('loading');
   const nextId = useRef(1);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -101,10 +104,19 @@ export default function AIAssistant() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isLoading]);
 
+  async function refreshApiStatus() {
+    setApiStatus('loading');
+    try { setApiStatus((await getApiKeyStatus()).configured ? 'connected' : 'missing'); }
+    catch (error) { setApiStatus(error instanceof AgentApiError && error.kind === 'unexpected' ? 'unexpected' : 'unavailable'); }
+  }
+
+  useEffect(() => { void refreshApiStatus(); }, []);
+  useEffect(() => { if (isOpen) void refreshApiStatus(); }, [isOpen]);
+
   async function sendMessage(event?: FormEvent) {
     event?.preventDefault();
     const message = input.trim();
-    if (!message || isLoading) return;
+    if (!message || isLoading || apiStatus !== 'connected') return;
 
     setMessages((current) => [
       ...current,
@@ -119,7 +131,7 @@ export default function AIAssistant() {
       const projectId = getExplicitProjectId(message) ?? (
         Number.isSafeInteger(activeProjectId) ? activeProjectId : null
       );
-      const apiUrl = process.env.NEXT_PUBLIC_AGENT_API_URL || 'http://127.0.0.1:9000';
+      const apiUrl = agentApiUrl();
       const response = await fetch(`${apiUrl.replace(/\/$/, '')}/agent/request`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -243,6 +255,7 @@ export default function AIAssistant() {
             <div className="flex items-center gap-2">
               <Bot className="h-5 w-5" aria-hidden="true" />
               <h2 className="font-semibold">APT AI Assistant</h2>
+              {apiStatus === 'connected' && <span className="rounded-full bg-emerald-400/20 px-2 py-0.5 text-[10px] font-medium text-emerald-100">Claude Connected</span>}
             </div>
             <div className="flex items-center gap-1">
               <button type="button" onClick={() => setIsExpanded((expanded) => !expanded)} className="rounded-md p-1 hover:bg-primary-foreground/15" aria-label={isExpanded ? 'Shrink assistant' : 'Expand assistant'} title={isExpanded ? 'Shrink' : 'Expand'}>
@@ -255,7 +268,11 @@ export default function AIAssistant() {
           </header>
 
           <div className="flex-1 space-y-3 overflow-y-auto bg-muted/20 p-4">
-            {messages.map((message) => (
+            {apiStatus === 'loading' && <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" /> Checking Claude connection…</div>}
+            {apiStatus === 'missing' && <div className="flex h-full flex-col items-center justify-center rounded-xl border border-orange-200 bg-orange-50 p-6 text-center text-orange-950"><div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#D97757] text-2xl font-bold text-white">A</div><h3 className="mt-4 text-lg font-semibold">Connect Claude to APT</h3><p className="mt-2 max-w-xs text-sm">To use the APT AI Assistant, you need to configure your Anthropic API key.</p><Link href="/ai-settings" className="mt-5 inline-flex items-center gap-2 rounded-md bg-orange-900 px-4 py-2 text-sm font-medium text-white hover:bg-orange-950"><KeyRound className="h-4 w-4" /> Configure API Key</Link><a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer" className="mt-3 text-xs underline">Open Anthropic Console</a></div>}
+            {apiStatus === 'unavailable' && <div className="flex h-full flex-col items-center justify-center rounded-xl border border-red-200 bg-red-50 p-6 text-center text-red-900"><h3 className="text-lg font-semibold">Claude connection unavailable</h3><p className="mt-2 max-w-xs text-sm">APT could not reach the AI backend. Your API key status is unknown.</p><button type="button" onClick={() => void refreshApiStatus()} className="mt-5 rounded-md bg-red-900 px-4 py-2 text-sm font-medium text-white">Retry connection</button></div>}
+            {apiStatus === 'unexpected' && <div className="flex h-full flex-col items-center justify-center rounded-xl border border-red-200 bg-red-50 p-6 text-center text-red-900"><h3 className="text-lg font-semibold">Unexpected AI backend response</h3><p className="mt-2 max-w-xs text-sm">APT could not understand the backend’s configuration response.</p><button type="button" onClick={() => void refreshApiStatus()} className="mt-5 rounded-md bg-red-900 px-4 py-2 text-sm font-medium text-white">Retry connection</button></div>}
+            {apiStatus === 'connected' && messages.map((message) => (
               <div key={message.id} className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                 <div className={`group relative max-w-[85%] rounded-lg px-3 py-2 text-sm ${message.role === 'user' ? 'bg-primary text-primary-foreground' : 'bg-background text-foreground shadow-sm'}`}>
                   <div className="whitespace-pre-wrap pr-6">{renderMessageContent(message.content)}</div>
@@ -302,22 +319,22 @@ export default function AIAssistant() {
                 </div>
               </div>
             ))}
-            {isLoading && (
+            {apiStatus === 'connected' && isLoading && (
               <div className="flex items-center gap-2 text-sm text-muted-foreground" aria-live="polite">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 Thinking...
               </div>
             )}
-            {error && <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">{error}</p>}
+            {apiStatus === 'connected' && error && <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">{error}</p>}
             <div ref={messagesEndRef} />
           </div>
 
-          <form onSubmit={sendMessage} className="flex gap-2 border-t bg-background p-3">
+          {apiStatus === 'connected' && <form onSubmit={sendMessage} className="flex gap-2 border-t bg-background p-3">
             <input value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={handleKeyDown} placeholder="Ask about APT..." disabled={isLoading} aria-label="Message the assistant" className="h-10 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50" />
             <button type="submit" disabled={!input.trim() || isLoading} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground transition-colors hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-50" aria-label="Send message">
               <Send className="h-4 w-4" aria-hidden="true" />
             </button>
-          </form>
+          </form>}
         </section>
       )}
 

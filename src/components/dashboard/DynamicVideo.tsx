@@ -2,6 +2,7 @@
 import { coordinatesInsideRectangle } from "@/lib/bulkSelection";
 import { useBulkLinkStore } from "@/store/bulkLinkStore";
 import React, { useState, useRef, useEffect, useCallback, useMemo, useLayoutEffect } from "react";
+import Link from "next/link";
 import Image from "next/image";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/Button";
@@ -13,7 +14,7 @@ import { BulkLinkOverlapDialog } from "@/components/dashboard/BulkLinkOverlapDia
 import { Loader2 } from "lucide-react";
 import {
   Play, Pause, SkipBack, SkipForward, Clock, ChevronRight,
-  ZoomIn, ZoomOut, Undo, Redo, Target, RefreshCw, Palette, Lightbulb,
+  ZoomIn, ZoomOut, Undo, Redo, Target, RefreshCw, Palette, Lightbulb, KeyRound,
 } from "lucide-react";
 import {
   Stage, Layer, Image as KonvaImage, Text, Circle, Group, Rect, Line,
@@ -4385,6 +4386,14 @@ export default function DynamicVideo({
                     <span>🔀</span>
                     <span>Confusion</span>
                   </button>
+
+                  <Link
+                    href="/ai-settings"
+                    className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium hover:bg-slate-100 transition-all text-slate-700"
+                  >
+                    <KeyRound className="h-4 w-4" />
+                    <span>Connect Claude</span>
+                  </Link>
                 </div>
               )}
             </div>

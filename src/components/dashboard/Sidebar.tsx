@@ -5,6 +5,7 @@ import { Card, CardHeader, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Button } from "@/components/ui/Button";
 import Image from "next/image";
+import Link from "next/link";
 import { useQuery, useQueries, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, useCallback, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
 import { getFrameData } from "@/lib/api/getFrameData";
@@ -18,7 +19,7 @@ import { useToast } from "@/components/hooks/use-toast";
 import { objectDelete } from "@/lib/api/objectDelete";
 import { ConfirmDialog } from "@/components/annotation/ConfirmDialog";
 import { SelectedObjectProps } from "@/types";
-import { ArrowLeft, Crop, PawPrint, X } from "lucide-react";
+import { ArrowLeft, Crop, PawPrint, X, Settings } from "lucide-react";
 import { getObjectColor } from "@/lib/objectColors";
 import { interpolateTrajectory } from "@/lib/api/interpolateTrajectory";
 import { recalculateConfusion } from "@/lib/api/recalculateConfusion";
@@ -982,6 +983,9 @@ export default function Sidebar({
         <div>
           <div className="flex items-center gap-3">
             <h2 className="text-[#595959] text-[16px] font-medium">Animal Annotation</h2>
+            <Link href="/ai-settings" className="ml-auto inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-gray-100 hover:text-slate-900" aria-label="AI Settings" title="AI Settings">
+              <Settings className="h-4 w-4" />
+            </Link>
             <Button variant="ghost" size="icon" onClick={() => window.history.back()} className="h-8 w-8 text-[#595959] hover:text-[#333] hover:bg-gray-100">
               <ArrowLeft className="h-4 w-4" />
             </Button>
