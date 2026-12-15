@@ -12,3 +12,7 @@ coverage
 .DS_Store
 .vscode
 .idea
+vitest.config.ts
+tsconfig.test.json
+tests
+src/**/__tests__
