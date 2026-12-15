@@ -19,7 +19,7 @@ import { useToast } from "@/components/hooks/use-toast";
 import { objectDelete } from "@/lib/api/objectDelete";
 import { ConfirmDialog } from "@/components/annotation/ConfirmDialog";
 import { SelectedObjectProps } from "@/types";
-import { ArrowLeft, Crop, PawPrint, X, Settings } from "lucide-react";
+import { ArrowLeft, Crop, ExternalLink, FileCode2, PawPrint, X, Settings } from "lucide-react";
 import { getObjectColor } from "@/lib/objectColors";
 import { interpolateTrajectory } from "@/lib/api/interpolateTrajectory";
 import { recalculateConfusion } from "@/lib/api/recalculateConfusion";
@@ -32,6 +32,7 @@ import {
   NEXT_LINK_START_THRESHOLD_FRAMES,
 } from "@/lib/trajectoryLinking";
 import { isEditableTarget } from "@/utils/isEditableTarget";
+import { GENERATED_PAGES_UPDATED_EVENT, readGeneratedPages, type GeneratedPage } from "@/lib/generatedPages";
 
 type SidebarProps = SelectedObjectProps & {
   clipStartFrame: number | null;
@@ -100,7 +101,20 @@ export default function Sidebar({
 
   const [objectsCollapsed, setObjectsCollapsed] = useState(true);
   const [videoInfoCollapsed, setVideoInfoCollapsed] = useState(true);
+  const [generatedPagesCollapsed, setGeneratedPagesCollapsed] = useState(true);
+  const [generatedPages, setGeneratedPages] = useState<GeneratedPage[]>([]);
   const linkOrderRef = useRef<{ obj1: any; obj2: any } | null>(null);
+
+  useEffect(() => {
+    const refreshGeneratedPages = () => setGeneratedPages(readGeneratedPages());
+    refreshGeneratedPages();
+    window.addEventListener(GENERATED_PAGES_UPDATED_EVENT, refreshGeneratedPages);
+    window.addEventListener("storage", refreshGeneratedPages);
+    return () => {
+      window.removeEventListener(GENERATED_PAGES_UPDATED_EVENT, refreshGeneratedPages);
+      window.removeEventListener("storage", refreshGeneratedPages);
+    };
+  }, []);
 
   // Session storage hook
   const useSessionStorage = (key: string) => {
@@ -1217,6 +1231,33 @@ export default function Sidebar({
           </button>
         </div>
         {!objectsCollapsed && renderObjectsSection()}
+
+        <div className="flex-shrink-0 pt-2">
+          <button
+            type="button"
+            onClick={() => setGeneratedPagesCollapsed((collapsed) => !collapsed)}
+            className="flex w-full items-center justify-between rounded-md bg-slate-100 px-3 py-2 text-left text-slate-700 transition hover:bg-slate-200 focus:outline-none"
+            aria-expanded={!generatedPagesCollapsed}
+            aria-controls="ai-generated-pages-list"
+          >
+            <span className="font-medium">AI Generated Pages</span>
+            <svg className={`h-4 w-4 transition-transform ${generatedPagesCollapsed ? "" : "rotate-180"}`} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+            </svg>
+          </button>
+
+          {!generatedPagesCollapsed && (
+            <nav id="ai-generated-pages-list" className="mt-2 space-y-1 rounded-md border border-slate-200 bg-white p-2" aria-label="AI generated pages">
+              {generatedPages.length > 0 ? generatedPages.map((page) => (
+                <button key={page.url} type="button" title={`Open ${page.title} in a new window`} onClick={() => window.open(page.url, "_blank", "width=1200,height=800,resizable=yes,scrollbars=yes")} className="group flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900">
+                  <FileCode2 className="h-4 w-4 shrink-0 text-slate-500 group-hover:text-blue-600" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate">{page.title}</span>
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400 group-hover:text-blue-600" aria-hidden="true" />
+                </button>
+              )) : <p className="px-2 py-1 text-xs text-slate-500">No generated pages yet.</p>}
+            </nav>
+          )}
+        </div>
       </CardContent>
 
       {/* ========== UNIFIED LINK DIALOG ========== */}
