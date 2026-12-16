@@ -8,19 +8,25 @@ import { agentApiUrl, ApiKeyStatus, getApiKeyStatus } from '@/lib/agentApi';
 export default function AISettingsPage() {
   const [status, setStatus] = useState<ApiKeyStatus | null>(null);
   const [key, setKey] = useState('');
-  const [model, setModel] = useState('claude-sonnet-4-5');
+  const [model, setModel] = useState('');
   const [models, setModels] = useState<string[]>([]);
   const [showKey, setShowKey] = useState(false);
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
 
-  async function loadModels() {
+  async function loadModels(apiKey?: string) {
     try {
-      const response = await fetch(`${agentApiUrl()}/agent/models`, { cache: 'no-store' });
+      const response = await fetch(`${agentApiUrl()}/agent/models${apiKey ? '' : ''}`, {
+        method: apiKey ? 'POST' : 'GET',
+        headers: apiKey ? { 'Content-Type': 'application/json' } : undefined,
+        body: apiKey ? JSON.stringify({ api_key: apiKey }) : undefined,
+        cache: 'no-store',
+      });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Unable to load Claude models.');
       setModels(data.models || []);
-      if (data.selected_model) setModel(data.selected_model);
+      if (data.selected_model && data.models?.includes(data.selected_model)) setModel(data.selected_model);
+      else if (data.models?.length) setModel(data.models[0]);
     } catch (error) {
       setMessage({ text: error instanceof Error ? error.message : 'Unable to load Claude models.', error: true });
     }
@@ -29,8 +35,10 @@ export default function AISettingsPage() {
   useEffect(() => {
     void getApiKeyStatus().then((value) => {
       setStatus(value);
-      if (value.model) setModel(value.model);
-      void loadModels();
+      if (value.configured) {
+        if (value.model) setModel(value.model);
+        void loadModels();
+      }
     }).catch((error) => setMessage({ text: error instanceof Error ? error.message : 'Unable to load settings.', error: true })).finally(() => setBusy(false));
   }, []);
 
@@ -48,6 +56,13 @@ export default function AISettingsPage() {
     finally { setBusy(false); }
   }
 
+  async function discoverModels() {
+    if (!key.trim()) return;
+    setBusy(true); setMessage(null);
+    await loadModels(key.trim());
+    setBusy(false);
+  }
+
   async function remove() {
     if (!window.confirm('Remove the configured Anthropic API key?')) return;
     setBusy(true);
@@ -56,7 +71,7 @@ export default function AISettingsPage() {
     finally { setBusy(false); }
   }
 
-  const modelPicker = <label className="block text-sm font-medium">Claude model<select value={model} onChange={(event) => setModel(event.target.value)} disabled={!models.length} className="mt-2 h-10 w-full rounded-md border px-3 outline-none">{models.length ? models.map((item) => <option key={item} value={item}>{item}</option>) : <option value={model}>{model}</option>}</select></label>;
+  const modelPicker = <label className="block text-sm font-medium">Claude model<select value={model} onChange={(event) => setModel(event.target.value)} disabled={!models.length} className="mt-2 h-10 w-full rounded-md border px-3 outline-none">{models.length ? models.map((item) => <option key={item} value={item}>{item}</option>) : <option value="">Enter API key first</option>}</select><button type="button" onClick={() => void discoverModels()} disabled={busy || !key.trim()} className="mt-2 rounded-md border px-3 py-2 text-sm disabled:opacity-50">Load models</button></label>;
 
   return <main className="min-h-screen bg-[#F8F9FB] px-6 py-8 text-slate-900"><div className="mx-auto max-w-3xl"><Link href="/dashboard" className="mb-8 inline-flex items-center gap-2 text-sm text-slate-600"><ArrowLeft className="h-4 w-4" /> Back to dashboard</Link><h1 className="text-3xl font-semibold">AI Settings</h1><p className="mt-2 text-slate-600">Configure the Claude model and Anthropic API key used by the APT AI Assistant.</p><section className="mt-8 rounded-xl border border-slate-200 bg-white p-6 shadow-sm"><h2 className="text-lg font-semibold">AI Provider Configuration</h2><div className="mt-6 flex items-center gap-3 rounded-lg bg-slate-50 p-4"><div className="flex h-11 w-11 items-center justify-center rounded-lg bg-[#D97757] text-lg font-bold text-white">A</div><div><p className="font-medium">Anthropic Claude</p><p className="text-sm text-slate-500">AI provider for the assistant</p></div>{status?.configured && <span className="ml-auto inline-flex items-center gap-1 text-sm font-medium text-emerald-700"><CheckCircle2 className="h-4 w-4" /> Connected</span>}</div>{busy && !status ? <div className="mt-6 flex items-center gap-2 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" /> Loading configuration…</div> : status?.configured ? <div className="mt-6"><p className="text-sm text-slate-600">Configured key</p><p className="mt-1 rounded-md border bg-slate-50 px-3 py-2 font-mono text-sm">{status.masked_key}</p><form onSubmit={save} className="mt-6 space-y-4">{modelPicker}<label className="block text-sm font-medium">Update API key<input value={key} onChange={(event) => setKey(event.target.value)} type={showKey ? 'text' : 'password'} placeholder="sk-ant-…" className="mt-2 h-10 w-full rounded-md border px-3 outline-none" /></label><div className="flex gap-3"><button disabled={busy || !key.trim()} className="rounded-md bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-50">Validate &amp; Save</button><button type="button" onClick={remove} disabled={busy} className="inline-flex items-center gap-2 rounded-md border border-red-200 px-4 py-2 text-sm text-red-700"><Trash2 className="h-4 w-4" /> Remove Key</button></div></form></div> : <form onSubmit={save} className="mt-6 space-y-4">{modelPicker}<label className="block text-sm font-medium">Anthropic API key<div className="relative mt-2"><input required value={key} onChange={(event) => setKey(event.target.value)} type={showKey ? 'text' : 'password'} placeholder="sk-ant-…" className="h-10 w-full rounded-md border px-3 pr-10 font-mono outline-none" /><button type="button" onClick={() => setShowKey((value) => !value)} className="absolute right-2 top-2 text-slate-500" aria-label={showKey ? 'Hide API key' : 'Show API key'}>{showKey ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}</button></div></label><p className="text-sm text-slate-600">Get your key from <a className="text-blue-600 underline" href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">Anthropic Console</a>. Your key and selected model are validated before saving.</p><button disabled={busy || !key.trim() || !model} className="inline-flex items-center gap-2 rounded-md bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-50"><KeyRound className="h-4 w-4" /> Validate &amp; Save</button></form>}{message && <p className={`mt-5 rounded-md px-3 py-2 text-sm ${message.error ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`} role="status">{message.text}</p>}</section></div></main>;
 }
