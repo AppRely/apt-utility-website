@@ -15,7 +15,11 @@ type Message = {
   action?: LinkAction;
   actionType?: 'confirmation_required';
   candidateSelection?: CandidateSelection;
+  requestId?: string;
+  executionLog?: ExecutionEvent[];
 };
+
+type ExecutionEvent = { step: string; status: string; timestamp?: string; agent?: string; tool?: string; action?: string };
 
 type LinkAction = {
   action_id: string;
@@ -62,11 +66,11 @@ function getExplicitProjectId(message: string): number | null {
 }
 
 function renderMessageContent(content: string): ReactNode {
-  const linkPattern = /(\[[^\]]+\]\((?:https?:\/\/|\/)[^\s)]+\)|(?:https?:\/\/|\/)[^\s<]+)/g;
+  const linkPattern = /(\[[^\]]+\]\((?:https?:\/\/|\/(?!home\/|tmp\/|Users\/))[^\s)]+\)|(?:https?:\/\/|\/(?!home\/|tmp\/|Users\/))[^\s<]+)/g;
 
   return content.split(linkPattern).map((part, index) => {
     const markdownLink = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
-    const plainUrl = part.match(/^((?:https?:\/\/|\/)[^\s<]+)$/);
+    const plainUrl = part.match(/^((?:https?:\/\/|\/(?!home\/|tmp\/|Users\/))[^\s<]+)$/);
     const rawUrl = markdownLink?.[2] ?? plainUrl?.[1];
     if (!rawUrl) return <span key={`${part}-${index}`}>{part}</span>;
 
@@ -100,6 +104,7 @@ export default function AIAssistant() {
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [selectedCandidate, setSelectedCandidate] = useState<string | null>(null);
   const [apiStatus, setApiStatus] = useState<'loading' | 'connected' | 'missing' | 'unavailable' | 'unexpected'>('loading');
+  const [liveActivity, setLiveActivity] = useState<string[]>([]);
   const nextId = useRef(1);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -116,7 +121,6 @@ export default function AIAssistant() {
   useEffect(() => { void refreshApiStatus(); }, []);
   useEffect(() => { if (isOpen) void refreshApiStatus(); }, [isOpen]);
 
-
   async function sendMessage(event?: FormEvent) {
     event?.preventDefault();
     const message = input.trim();
@@ -129,6 +133,10 @@ export default function AIAssistant() {
     setInput('');
     setError(null);
     setIsLoading(true);
+    setLiveActivity(['Request received', 'Selecting the best agent']);
+    const activityTimer = window.setInterval(() => setLiveActivity((current) => [
+      ...current.slice(-2), current.at(-1) === 'Selecting the best agent' ? 'Running agent tools' : 'Preparing response',
+    ]), 900);
 
     try {
       const activeProjectId = Number(sessionStorage.getItem('projectId'));
@@ -142,7 +150,7 @@ export default function AIAssistant() {
         body: JSON.stringify({ message, project_id: projectId }),
       });
 
-      const data: { success?: boolean; agent?: string; response?: string; preview_url?: string; preview_title?: string; error?: string; action_type?: string; action?: LinkAction; candidate_selection?: CandidateSelection } = await response.json();
+      const data: { success?: boolean; agent?: string; response?: string; preview_url?: string; preview_title?: string; error?: string; action_type?: string; action?: LinkAction; candidate_selection?: CandidateSelection; request_id?: string; execution_log?: ExecutionEvent[] } = await response.json();
       if (!response.ok || !data.success || typeof data.response !== 'string') {
         throw new Error(data.error || 'The assistant could not process that request.');
       }
@@ -162,6 +170,8 @@ export default function AIAssistant() {
             ? 'interpolation_confirmation_required'
             : data.action_type === 'confirmation_required' ? 'confirmation_required' : undefined,
           candidateSelection: data.action_type === 'candidate_selection_required' ? data.candidate_selection : undefined,
+          requestId: data.request_id,
+          executionLog: data.execution_log,
         },
       ]);
       if (data.agent === 'CODE' && data.preview_url) {
@@ -170,6 +180,8 @@ export default function AIAssistant() {
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Unable to reach the AI assistant.');
     } finally {
+      window.clearInterval(activityTimer);
+      setLiveActivity([]);
       setIsLoading(false);
     }
   }
@@ -288,6 +300,7 @@ export default function AIAssistant() {
               <div key={message.id} className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                 <div className={`group relative max-w-[85%] rounded-lg px-3 py-2 text-sm ${message.role === 'user' ? 'bg-primary text-primary-foreground' : 'bg-background text-foreground shadow-sm'}`}>
                   <div className="whitespace-pre-wrap pr-6">{renderMessageContent(message.content)}</div>
+                  {message.executionLog && <details className="mt-3 border-t pt-2 text-xs"><summary className="cursor-pointer text-muted-foreground">Activity{message.requestId ? ` · ${message.requestId.slice(0, 8)}` : ''}</summary><div className="mt-2 space-y-1">{message.executionLog.map((event, index) => <div key={`${event.timestamp}-${index}`}><span className={event.status === 'failed' ? 'text-destructive' : event.status === 'completed' ? 'text-emerald-700' : 'text-muted-foreground'}>{event.status === 'completed' ? '✓' : event.status === 'failed' ? '!' : '…'} {event.step}</span><span className="ml-2 text-[10px] text-muted-foreground">{event.agent || event.tool || event.action || ''}</span></div>)}</div></details>}
                   {message.previewUrl && (
                     <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-2">
                       <a href={message.previewUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 underline underline-offset-2 hover:text-blue-800">
@@ -308,9 +321,9 @@ export default function AIAssistant() {
                   {message.candidateSelection && (
                     <div className="mt-3 space-y-2 border-t pt-3">
                       <p className="text-xs font-medium text-muted-foreground">Choose a candidate to continue</p>
-                      {message.candidateSelection.candidates.map((candidate) => (
+                      {message.candidateSelection.candidates.map((candidate, candidateIndex) => (
                         <button
-                          key={candidate.object_id}
+                          key={`${candidate.object_id}-${candidateIndex}`}
                           type="button"
                           disabled={actionLoading !== null}
                           onClick={() => void selectLinkCandidate(message.candidateSelection!, candidate.object_id, message.id)}
@@ -341,7 +354,7 @@ export default function AIAssistant() {
             {apiStatus === 'connected' && isLoading && (
               <div className="flex items-center gap-2 text-sm text-muted-foreground" aria-live="polite">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                Thinking...
+                <span>{liveActivity.at(-1) || 'Working…'}</span>
               </div>
             )}
             {apiStatus === 'connected' && error && <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">{error}</p>}

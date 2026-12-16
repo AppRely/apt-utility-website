@@ -6,14 +6,6 @@ export type GeneratedPage = {
 export const GENERATED_PAGES_STORAGE_KEY = "apt-generated-pages";
 export const GENERATED_PAGES_UPDATED_EVENT = "apt-generated-pages-updated";
 
-// Remove registrations for generated pages that were deleted from the app.
-const REMOVED_GENERATED_PAGE_PATHS = [
-  "/ai_generated_largest_frame_gaps",
-  "/ai_generated_next_linking_object",
-  "/ai_generated_clip_suggestions",
-  "/ai_generated_smallest_frame_gaps",
-];
-
 export function readGeneratedPages(): GeneratedPage[] {
   if (typeof window === "undefined") return [];
   try {
@@ -22,14 +14,7 @@ export function readGeneratedPages(): GeneratedPage[] {
 
     const pages = value.filter((page) => (
       typeof page?.url === "string" &&
-      typeof page?.title === "string" &&
-      !REMOVED_GENERATED_PAGE_PATHS.some((path) => {
-        try {
-          return new URL(page.url, window.location.origin).pathname === path;
-        } catch {
-          return false;
-        }
-      })
+      typeof page?.title === "string"
     ));
 
     if (pages.length !== value.length) {

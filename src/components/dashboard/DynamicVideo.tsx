@@ -3645,7 +3645,7 @@ export default function DynamicVideo({
                           const isSelectedMatch = selectedObjects[1]?.object_id === suggestion.object_id;
                           return (
                             <button
-                              key={suggestion.object_id}
+                          key={`${suggestion.object_id}-${index}`}
                               type="button"
                               aria-label={`Select object ${suggestion.object_id} as Object 2`}
                               aria-pressed={isSelectedMatch}
