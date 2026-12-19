@@ -303,6 +303,9 @@ export default function AIAssistant() {
               <button type="button" onClick={() => setIsExpanded((expanded) => !expanded)} className="rounded-md p-1 hover:bg-primary-foreground/15" aria-label={isExpanded ? 'Shrink assistant' : 'Expand assistant'} title={isExpanded ? 'Shrink' : 'Expand'}>
                 {isExpanded ? <Minimize2 className="h-4 w-4" aria-hidden="true" /> : <Maximize2 className="h-4 w-4" aria-hidden="true" />}
               </button>
+              <Link href="/ai-settings" className="rounded-md p-1 hover:bg-primary-foreground/15" aria-label="AI Settings" title="AI Settings">
+                <Settings className="h-4 w-4" aria-hidden="true" />
+              </Link>
               <button type="button" onClick={() => setIsOpen(false)} className="rounded-md p-1 hover:bg-primary-foreground/15" aria-label="Close assistant">
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
