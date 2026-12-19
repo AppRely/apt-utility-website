@@ -16,7 +16,7 @@ export default function AISettingsPage() {
 
   async function loadModels(apiKey?: string) {
     try {
-      const response = await fetch(`${agentApiUrl()}/agent/models${apiKey ? '' : ''}`, {
+      const response = await fetch(`${agentApiUrl()}${apiKey ? '/api/v1/ai/models/discover/' : '/api/v1/ai/models/'}`, {
         method: apiKey ? 'POST' : 'GET',
         headers: apiKey ? { 'Content-Type': 'application/json' } : undefined,
         body: apiKey ? JSON.stringify({ api_key: apiKey }) : undefined,
@@ -47,7 +47,7 @@ export default function AISettingsPage() {
     if (!key.trim() || !model) return;
     setBusy(true); setMessage(null);
     try {
-      const response = await fetch(`${agentApiUrl()}/agent/api-key`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: key.trim(), model }) });
+      const response = await fetch(`${agentApiUrl()}/api/v1/ai/api-key/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: key.trim(), model }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || data.error || 'The API key could not be validated.');
       setKey(''); setStatus({ configured: true, provider: 'anthropic', masked_key: data.masked_key, model: data.model }); await loadModels();
@@ -66,7 +66,7 @@ export default function AISettingsPage() {
   async function remove() {
     if (!window.confirm('Remove the configured Anthropic API key?')) return;
     setBusy(true);
-    try { const response = await fetch(`${agentApiUrl()}/agent/api-key`, { method: 'DELETE' }); if (!response.ok) throw new Error('Unable to remove the API key.'); setStatus({ configured: false, provider: 'anthropic' }); setModels([]); setMessage({ text: 'API key removed.' }); }
+    try { const response = await fetch(`${agentApiUrl()}/api/v1/ai/api-key/`, { method: 'DELETE' }); if (!response.ok) throw new Error('Unable to remove the API key.'); setStatus({ configured: false, provider: 'anthropic' }); setModels([]); setMessage({ text: 'API key removed.' }); }
     catch (error) { setMessage({ text: error instanceof Error ? error.message : 'Unable to remove the API key.', error: true }); }
     finally { setBusy(false); }
   }

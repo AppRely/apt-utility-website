@@ -3,7 +3,7 @@
 import { FormEvent, KeyboardEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { Bot, Check, Copy, ExternalLink, Loader2, Maximize2, MessageCircle, Minimize2, Send, X, Settings, KeyRound } from 'lucide-react';
 import Link from 'next/link';
-import { agentApiUrl, AgentApiError, getApiKeyStatus } from '@/lib/agentApi';
+import { agentApiUrl, AgentApiError, getAiStatus, getApiKeyStatus } from '@/lib/agentApi';
 import { registerGeneratedPage } from '@/lib/generatedPages';
 
 type Message = {
@@ -103,9 +103,10 @@ export default function AIAssistant() {
   const [copiedMessageId, setCopiedMessageId] = useState<number | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [selectedCandidate, setSelectedCandidate] = useState<string | null>(null);
-  const [apiStatus, setApiStatus] = useState<'loading' | 'connected' | 'missing' | 'unavailable' | 'unexpected'>('loading');
+  const [apiStatus, setApiStatus] = useState<'loading' | 'connected' | 'missing' | 'disabled' | 'unavailable' | 'unexpected'>('loading');
   const [liveActivity, setLiveActivity] = useState<string[]>([]);
   const nextId = useRef(1);
+  const conversationId = useRef<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -114,7 +115,16 @@ export default function AIAssistant() {
 
   async function refreshApiStatus() {
     setApiStatus('loading');
-    try { setApiStatus((await getApiKeyStatus()).configured ? 'connected' : 'missing'); }
+    try {
+      const [aiStatus, keyStatus] = await Promise.all([getAiStatus(), getApiKeyStatus()]);
+      if (!aiStatus.enabled) {
+        setApiStatus('disabled');
+      } else if (!keyStatus.configured || !keyStatus.model?.trim()) {
+        setApiStatus('missing');
+      } else {
+        setApiStatus('connected');
+      }
+    }
     catch (error) { setApiStatus(error instanceof AgentApiError && error.kind === 'unexpected' ? 'unexpected' : 'unavailable'); }
   }
 
@@ -144,13 +154,21 @@ export default function AIAssistant() {
         Number.isSafeInteger(activeProjectId) ? activeProjectId : null
       );
       const apiUrl = agentApiUrl();
-      const response = await fetch(`${apiUrl.replace(/\/$/, '')}/agent/request`, {
+      const requestBody: { message: string; project_id: number | null; conversation_id?: string } = {
+        message,
+        project_id: projectId,
+      };
+      if (typeof conversationId.current === 'string' && conversationId.current.trim()) {
+        requestBody.conversation_id = conversationId.current;
+      }
+      const response = await fetch(`${apiUrl.replace(/\/$/, '')}/api/v1/ai/request/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message, project_id: projectId }),
+        body: JSON.stringify(requestBody),
       });
 
-      const data: { success?: boolean; agent?: string; response?: string; preview_url?: string; preview_title?: string; error?: string; action_type?: string; action?: LinkAction; candidate_selection?: CandidateSelection; request_id?: string; execution_log?: ExecutionEvent[] } = await response.json();
+      const data: { success?: boolean; agent?: string; response?: string; preview_url?: string; preview_title?: string; error?: string; action_type?: string; action?: LinkAction; candidate_selection?: CandidateSelection; conversation_id?: string; request_id?: string; execution_log?: ExecutionEvent[] } = await response.json();
+      if (data.conversation_id) conversationId.current = data.conversation_id;
       if (!response.ok || !data.success || typeof data.response !== 'string') {
         throw new Error(data.error || 'The assistant could not process that request.');
       }
@@ -192,13 +210,13 @@ export default function AIAssistant() {
     setActionLoading(messageId.toString());
     setError(null);
     try {
-      const apiUrl = process.env.NEXT_PUBLIC_AGENT_API_URL || 'http://127.0.0.1:9000';
+      const apiUrl = agentApiUrl();
       // The backend dispatches link vs. interpolation by the pending action's kind.
-      const endpoint = `/agent/link/${operation}`;
+      const endpoint = operation === 'confirm' ? '/api/v1/ai/write/confirm/' : '/api/v1/ai/write/cancel/';
       const response = await fetch(`${apiUrl.replace(/\/$/, '')}${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action_id: action.action_id }),
+        body: JSON.stringify({ confirmation_id: action.action_id }),
       });
       const data: { success?: boolean; response?: string; error?: string } = await response.json();
       if (!response.ok || typeof data.response !== 'string') {
@@ -224,8 +242,8 @@ export default function AIAssistant() {
     setActionLoading(messageId.toString());
     setError(null);
     try {
-      const apiUrl = process.env.NEXT_PUBLIC_AGENT_API_URL || 'http://127.0.0.1:9000';
-      const response = await fetch(`${apiUrl.replace(/\/$/, '')}/agent/link/select`, {
+      const apiUrl = agentApiUrl();
+      const response = await fetch(`${apiUrl.replace(/\/$/, '')}/api/v1/ai/link/select/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ selection_id: selection.selection_id, candidate_id: candidateId }),
@@ -293,7 +311,7 @@ export default function AIAssistant() {
 
           <div className="flex-1 space-y-3 overflow-y-auto bg-muted/20 p-4">
             {apiStatus === 'loading' && <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" /> Checking Claude connection…</div>}
-            {apiStatus === 'missing' && <div className="flex h-full flex-col items-center justify-center rounded-xl border border-orange-200 bg-orange-50 p-6 text-center text-orange-950"><div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#D97757] text-2xl font-bold text-white">A</div><h3 className="mt-4 text-lg font-semibold">Connect Claude to APT</h3><p className="mt-2 max-w-xs text-sm">To use the APT AI Assistant, you need to configure your Anthropic API key.</p><Link href="/ai-settings" className="mt-5 inline-flex items-center gap-2 rounded-md bg-orange-900 px-4 py-2 text-sm font-medium text-white hover:bg-orange-950"><KeyRound className="h-4 w-4" /> Configure API Key</Link><a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer" className="mt-3 text-xs underline">Open Anthropic Console</a></div>}
+            {(apiStatus === 'missing' || apiStatus === 'disabled') && <div className="flex h-full flex-col items-center justify-center rounded-xl border border-orange-200 bg-orange-50 p-6 text-center text-orange-950"><div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#D97757] text-2xl font-bold text-white">A</div><h3 className="mt-4 text-lg font-semibold">{apiStatus === 'disabled' ? 'AI Assistant Disabled' : 'AI Not Configured'}</h3><p className="mt-2 max-w-xs text-sm">{apiStatus === 'disabled' ? 'The APT AI Assistant is currently disabled.' : 'Configure an Anthropic API key and Claude model to use the APT AI Assistant.'}</p>{apiStatus === 'missing' && <Link href="/ai-settings" className="mt-5 inline-flex items-center gap-2 rounded-md bg-orange-900 px-4 py-2 text-sm font-medium text-white hover:bg-orange-950"><KeyRound className="h-4 w-4" /> Configure AI</Link>}</div>}
             {apiStatus === 'unavailable' && <div className="flex h-full flex-col items-center justify-center rounded-xl border border-red-200 bg-red-50 p-6 text-center text-red-900"><h3 className="text-lg font-semibold">Claude connection unavailable</h3><p className="mt-2 max-w-xs text-sm">APT could not reach the AI backend. Your API key status is unknown.</p><button type="button" onClick={() => void refreshApiStatus()} className="mt-5 rounded-md bg-red-900 px-4 py-2 text-sm font-medium text-white">Retry connection</button></div>}
             {apiStatus === 'unexpected' && <div className="flex h-full flex-col items-center justify-center rounded-xl border border-red-200 bg-red-50 p-6 text-center text-red-900"><h3 className="text-lg font-semibold">Unexpected AI backend response</h3><p className="mt-2 max-w-xs text-sm">APT could not understand the backend’s configuration response.</p><button type="button" onClick={() => void refreshApiStatus()} className="mt-5 rounded-md bg-red-900 px-4 py-2 text-sm font-medium text-white">Retry connection</button></div>}
             {apiStatus === 'connected' && messages.map((message) => (
