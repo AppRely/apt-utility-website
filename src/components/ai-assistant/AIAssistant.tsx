@@ -17,9 +17,11 @@ type Message = {
   candidateSelection?: CandidateSelection;
   requestId?: string;
   executionLog?: ExecutionEvent[];
+  activityLogs?: ActivityEvent[];
 };
 
 type ExecutionEvent = { step: string; status: string; timestamp?: string; agent?: string; tool?: string; action?: string };
+type ActivityEvent = { message: string; stage: string; status: 'running' | 'completed' | 'failed'; timestamp: string };
 
 type LinkAction = {
   action_id: string;
@@ -167,7 +169,7 @@ export default function AIAssistant() {
         body: JSON.stringify(requestBody),
       });
 
-      const data: { success?: boolean; agent?: string; response?: string; preview_url?: string; preview_title?: string; error?: string; action_type?: string; action?: LinkAction; candidate_selection?: CandidateSelection; conversation_id?: string; request_id?: string; execution_log?: ExecutionEvent[] } = await response.json();
+      const data: { success?: boolean; agent?: string; response?: string; preview_url?: string; preview_title?: string; error?: string; action_type?: string; action?: LinkAction; candidate_selection?: CandidateSelection; conversation_id?: string; request_id?: string; execution_log?: ExecutionEvent[]; activity_logs?: ActivityEvent[] } = await response.json();
       if (data.conversation_id) conversationId.current = data.conversation_id;
       if (!response.ok || !data.success || typeof data.response !== 'string') {
         throw new Error(data.error || 'The assistant could not process that request.');
@@ -190,6 +192,7 @@ export default function AIAssistant() {
           candidateSelection: data.action_type === 'candidate_selection_required' ? data.candidate_selection : undefined,
           requestId: data.request_id,
           executionLog: data.execution_log,
+          activityLogs: data.activity_logs,
         },
       ]);
       if (data.agent === 'CODE' && data.preview_url) {
@@ -321,7 +324,7 @@ export default function AIAssistant() {
               <div key={message.id} className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                 <div className={`group relative max-w-[85%] rounded-lg px-3 py-2 text-sm ${message.role === 'user' ? 'bg-primary text-primary-foreground' : 'bg-background text-foreground shadow-sm'}`}>
                   <div className="whitespace-pre-wrap pr-6">{renderMessageContent(message.content)}</div>
-                  {message.executionLog && <details className="mt-3 border-t pt-2 text-xs"><summary className="cursor-pointer text-muted-foreground">Activity{message.requestId ? ` · ${message.requestId.slice(0, 8)}` : ''}</summary><div className="mt-2 space-y-1">{message.executionLog.map((event, index) => <div key={`${event.timestamp}-${index}`}><span className={event.status === 'failed' ? 'text-destructive' : event.status === 'completed' ? 'text-emerald-700' : 'text-muted-foreground'}>{event.status === 'completed' ? '✓' : event.status === 'failed' ? '!' : '…'} {event.step}</span><span className="ml-2 text-[10px] text-muted-foreground">{event.agent || event.tool || event.action || ''}</span></div>)}</div></details>}
+                  {(message.activityLogs || message.executionLog) && <details className="mt-3 border-t pt-2 text-xs"><summary className="cursor-pointer text-muted-foreground">Activity{message.requestId ? ` · ${message.requestId.slice(0, 8)}` : ''}</summary><div className="mt-2 space-y-1">{message.activityLogs ? message.activityLogs.map((event, index) => <div key={`${event.timestamp}-${index}`}><span className={event.status === 'failed' ? 'text-destructive' : event.status === 'completed' ? 'text-emerald-700' : 'text-muted-foreground'}>{event.status === 'completed' ? '✓' : event.status === 'failed' ? '!' : '…'} {event.message}</span><span className="ml-2 text-[10px] text-muted-foreground">{event.stage}</span></div>) : message.executionLog?.map((event, index) => <div key={`${event.timestamp}-${index}`}><span className={event.status === 'failed' ? 'text-destructive' : event.status === 'completed' ? 'text-emerald-700' : 'text-muted-foreground'}>{event.status === 'completed' ? '✓' : event.status === 'failed' ? '!' : '…'} {event.step}</span><span className="ml-2 text-[10px] text-muted-foreground">{event.agent || event.tool || event.action || ''}</span></div>)}</div></details>}
                   {message.previewUrl && (
                     <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-2">
                       <a href={message.previewUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 underline underline-offset-2 hover:text-blue-800">
