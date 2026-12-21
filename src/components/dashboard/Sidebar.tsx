@@ -998,7 +998,7 @@ export default function Sidebar({
         <div>
           <div className="flex items-center gap-3">
             <h2 className="text-[#595959] text-[16px] font-medium">Animal Annotation</h2>
-            <Link href="/ai-settings" className="ml-auto inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-gray-100 hover:text-slate-900" aria-label="AI Settings" title="AI Settings">
+            <Link href="/ai-settings" target="_blank" rel="noopener noreferrer" className="ml-auto inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-gray-100 hover:text-slate-900" aria-label="AI Settings" title="AI Settings">
               <Settings className="h-4 w-4" />
             </Link>
             <Button variant="ghost" size="icon" onClick={() => window.history.back()} className="h-8 w-8 text-[#595959] hover:text-[#333] hover:bg-gray-100">

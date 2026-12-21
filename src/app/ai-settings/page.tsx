@@ -5,6 +5,17 @@ import { ArrowLeft, CheckCircle2, Eye, EyeOff, KeyRound, Loader2, Trash2 } from 
 import { FormEvent, useEffect, useState } from 'react';
 import { agentApiUrl, ApiKeyStatus, getApiKeyStatus } from '@/lib/agentApi';
 
+function extractApiError(data: Record<string, unknown>, fallback: string): string {
+  if (typeof data.detail === 'string' && data.detail) return data.detail;
+  if (typeof data.error === 'string' && data.error) return data.error;
+  for (const field of ['api_key', 'model', 'non_field_errors']) {
+    const value = data[field];
+    if (Array.isArray(value) && typeof value[0] === 'string') return value[0];
+    if (typeof value === 'string' && value) return value;
+  }
+  return fallback;
+}
+
 export default function AISettingsPage() {
   const [status, setStatus] = useState<ApiKeyStatus | null>(null);
   const [key, setKey] = useState('');
@@ -46,15 +57,21 @@ export default function AISettingsPage() {
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if ((!key.trim() && !editingModel) || !model) return;
+    const trimmedKey = key.trim();
+    if ((!trimmedKey && !editingModel) || !model) return;
     setBusy(true); setMessage(null);
     try {
-      const response = await fetch(`${agentApiUrl()}/api/v1/ai/api-key/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: key.trim(), model }) });
+      // Omit api_key when only updating the model so DRF doesn't treat "" as a blank key.
+      const payload = trimmedKey ? { api_key: trimmedKey, model } : { model };
+      const response = await fetch(`${agentApiUrl()}/api/v1/ai/api-key/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || data.error || 'The API key could not be validated.');
+      if (!response.ok) {
+        const fallback = trimmedKey ? 'The API key could not be validated.' : 'Unable to update the Claude model.';
+        throw new Error(extractApiError(data, fallback));
+      }
       setKey(''); setEditingKey(false); setEditingModel(false); setStatus({ configured: true, provider: 'anthropic', masked_key: data.masked_key, model: data.model }); await loadModels();
-      setMessage({ text: 'Claude API key and model validated and saved.' });
-    } catch (error) { setMessage({ text: error instanceof Error ? error.message : 'Unable to save the API key.', error: true }); }
+      setMessage({ text: trimmedKey ? 'Claude API key and model validated and saved.' : 'Claude model updated.' });
+    } catch (error) { setMessage({ text: error instanceof Error ? error.message : 'Unable to save the settings.', error: true }); }
     finally { setBusy(false); }
   }
 
@@ -68,7 +85,7 @@ export default function AISettingsPage() {
   async function remove() {
     if (!window.confirm('Remove the configured Anthropic API key?')) return;
     setBusy(true);
-    try { const response = await fetch(`${agentApiUrl()}/api/v1/ai/api-key/`, { method: 'DELETE' }); if (!response.ok) throw new Error('Unable to remove the API key.'); setStatus({ configured: false, provider: 'anthropic' }); setModels([]); setMessage({ text: 'API key removed.' }); }
+    try { const response = await fetch(`${agentApiUrl()}/api/v1/ai/api-key/`, { method: 'DELETE' }); if (!response.ok) throw new Error('Unable to remove the API key.'); setStatus({ configured: false, provider: 'anthropic' }); setKey(''); setModel(''); setModels([]); setEditingKey(false); setEditingModel(false); setMessage({ text: 'API key removed.' }); }
     catch (error) { setMessage({ text: error instanceof Error ? error.message : 'Unable to remove the API key.', error: true }); }
     finally { setBusy(false); }
   }

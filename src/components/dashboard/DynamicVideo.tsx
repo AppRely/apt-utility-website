@@ -4389,6 +4389,8 @@ export default function DynamicVideo({
 
                   <Link
                     href="/ai-settings"
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium hover:bg-slate-100 transition-all text-slate-700"
                   >
                     <KeyRound className="h-4 w-4" />

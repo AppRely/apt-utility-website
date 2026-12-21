@@ -131,7 +131,13 @@ export default function AIAssistant() {
   }
 
   useEffect(() => { void refreshApiStatus(); }, []);
-  useEffect(() => { if (isOpen) void refreshApiStatus(); }, [isOpen]);
+  useEffect(() => {
+    if (!isOpen) return;
+    void refreshApiStatus();
+    const handleFocus = () => { void refreshApiStatus(); };
+    window.addEventListener('focus', handleFocus);
+    return () => window.removeEventListener('focus', handleFocus);
+  }, [isOpen]);
 
   async function sendMessage(event?: FormEvent) {
     event?.preventDefault();
@@ -306,7 +312,7 @@ export default function AIAssistant() {
               <button type="button" onClick={() => setIsExpanded((expanded) => !expanded)} className="rounded-md p-1 hover:bg-primary-foreground/15" aria-label={isExpanded ? 'Shrink assistant' : 'Expand assistant'} title={isExpanded ? 'Shrink' : 'Expand'}>
                 {isExpanded ? <Minimize2 className="h-4 w-4" aria-hidden="true" /> : <Maximize2 className="h-4 w-4" aria-hidden="true" />}
               </button>
-              <Link href="/ai-settings" className="rounded-md p-1 hover:bg-primary-foreground/15" aria-label="AI Settings" title="AI Settings">
+              <Link href="/ai-settings" target="_blank" rel="noopener noreferrer" className="rounded-md p-1 hover:bg-primary-foreground/15" aria-label="AI Settings" title="AI Settings">
                 <Settings className="h-4 w-4" aria-hidden="true" />
               </Link>
               <button type="button" onClick={() => setIsOpen(false)} className="rounded-md p-1 hover:bg-primary-foreground/15" aria-label="Close assistant">
@@ -317,7 +323,7 @@ export default function AIAssistant() {
 
           <div className="flex-1 space-y-3 overflow-y-auto bg-muted/20 p-4">
             {apiStatus === 'loading' && <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" /> Checking Claude connection…</div>}
-            {(apiStatus === 'missing' || apiStatus === 'disabled') && <div className="flex h-full flex-col items-center justify-center rounded-xl border border-orange-200 bg-orange-50 p-6 text-center text-orange-950"><div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#D97757] text-2xl font-bold text-white">A</div><h3 className="mt-4 text-lg font-semibold">{apiStatus === 'disabled' ? 'AI Assistant Disabled' : 'AI Not Configured'}</h3><p className="mt-2 max-w-xs text-sm">{apiStatus === 'disabled' ? 'The APT AI Assistant is currently disabled.' : 'Configure an Anthropic API key and Claude model to use the APT AI Assistant.'}</p>{apiStatus === 'missing' && <Link href="/ai-settings" className="mt-5 inline-flex items-center gap-2 rounded-md bg-orange-900 px-4 py-2 text-sm font-medium text-white hover:bg-orange-950"><KeyRound className="h-4 w-4" /> Configure AI</Link>}</div>}
+            {(apiStatus === 'missing' || apiStatus === 'disabled') && <div className="flex h-full flex-col items-center justify-center rounded-xl border border-orange-200 bg-orange-50 p-6 text-center text-orange-950"><div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#D97757] text-2xl font-bold text-white">A</div><h3 className="mt-4 text-lg font-semibold">{apiStatus === 'disabled' ? 'AI Assistant Disabled' : 'AI Not Configured'}</h3><p className="mt-2 max-w-xs text-sm">{apiStatus === 'disabled' ? 'The APT AI Assistant is currently disabled.' : 'Configure an Anthropic API key and Claude model to use the APT AI Assistant.'}</p>{apiStatus === 'missing' && <Link href="/ai-settings" target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex items-center gap-2 rounded-md bg-orange-900 px-4 py-2 text-sm font-medium text-white hover:bg-orange-950"><KeyRound className="h-4 w-4" /> Configure AI</Link>}</div>}
             {apiStatus === 'unavailable' && <div className="flex h-full flex-col items-center justify-center rounded-xl border border-red-200 bg-red-50 p-6 text-center text-red-900"><h3 className="text-lg font-semibold">Claude connection unavailable</h3><p className="mt-2 max-w-xs text-sm">APT could not reach the AI backend. Your API key status is unknown.</p><button type="button" onClick={() => void refreshApiStatus()} className="mt-5 rounded-md bg-red-900 px-4 py-2 text-sm font-medium text-white">Retry connection</button></div>}
             {apiStatus === 'unexpected' && <div className="flex h-full flex-col items-center justify-center rounded-xl border border-red-200 bg-red-50 p-6 text-center text-red-900"><h3 className="text-lg font-semibold">Unexpected AI backend response</h3><p className="mt-2 max-w-xs text-sm">APT could not understand the backend’s configuration response.</p><button type="button" onClick={() => void refreshApiStatus()} className="mt-5 rounded-md bg-red-900 px-4 py-2 text-sm font-medium text-white">Retry connection</button></div>}
             {apiStatus === 'connected' && messages.map((message) => (
