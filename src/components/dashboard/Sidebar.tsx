@@ -5,6 +5,7 @@ import { Card, CardHeader, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Button } from "@/components/ui/Button";
 import Image from "next/image";
+import Link from "next/link";
 import { useQuery, useQueries, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, useCallback, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
 import { getFrameData } from "@/lib/api/getFrameData";
@@ -18,7 +19,7 @@ import { useToast } from "@/components/hooks/use-toast";
 import { objectDelete } from "@/lib/api/objectDelete";
 import { ConfirmDialog } from "@/components/annotation/ConfirmDialog";
 import { SelectedObjectProps } from "@/types";
-import { ArrowLeft, Crop, PawPrint, X } from "lucide-react";
+import { ArrowLeft, Crop, ExternalLink, FileCode2, PawPrint, X, Settings, Trash2 } from "lucide-react";
 import { getObjectColor } from "@/lib/objectColors";
 import { interpolateTrajectory } from "@/lib/api/interpolateTrajectory";
 import { recalculateConfusion } from "@/lib/api/recalculateConfusion";
@@ -30,6 +31,8 @@ import {
   NEXT_LINK_MAX_DISTANCE_PX,
   NEXT_LINK_START_THRESHOLD_FRAMES,
 } from "@/lib/trajectoryLinking";
+import { isEditableTarget } from "@/utils/isEditableTarget";
+import { GENERATED_PAGES_UPDATED_EVENT, readGeneratedPages, removeGeneratedPage, type GeneratedPage } from "@/lib/generatedPages";
 
 type SidebarProps = SelectedObjectProps & {
   clipStartFrame: number | null;
@@ -98,7 +101,21 @@ export default function Sidebar({
 
   const [objectsCollapsed, setObjectsCollapsed] = useState(true);
   const [videoInfoCollapsed, setVideoInfoCollapsed] = useState(true);
+  const [generatedPagesCollapsed, setGeneratedPagesCollapsed] = useState(true);
+  const [generatedPages, setGeneratedPages] = useState<GeneratedPage[]>([]);
+  const [pagePendingRemoval, setPagePendingRemoval] = useState<string | null>(null);
   const linkOrderRef = useRef<{ obj1: any; obj2: any } | null>(null);
+
+  useEffect(() => {
+    const refreshGeneratedPages = () => setGeneratedPages(readGeneratedPages());
+    refreshGeneratedPages();
+    window.addEventListener(GENERATED_PAGES_UPDATED_EVENT, refreshGeneratedPages);
+    window.addEventListener("storage", refreshGeneratedPages);
+    return () => {
+      window.removeEventListener(GENERATED_PAGES_UPDATED_EVENT, refreshGeneratedPages);
+      window.removeEventListener("storage", refreshGeneratedPages);
+    };
+  }, []);
 
   // Session storage hook
   const useSessionStorage = (key: string) => {
@@ -734,6 +751,7 @@ export default function Sidebar({
   // Ctrl+C captures the start frame first and the end frame second.
   useEffect(() => {
     const handleClipShortcut = (event: KeyboardEvent) => {
+      if (isEditableTarget(event.target)) return;
       if (event.defaultPrevented || event.repeat || !event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || event.key.toLowerCase() !== "c") return;
       const activeElement = document.activeElement as HTMLElement | null;
       if (activeElement && (
@@ -772,6 +790,7 @@ export default function Sidebar({
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isEditableTarget(e.target)) return;
       if (isAnyDialogOpen || document.querySelector('[role="dialog"]')) return;
       const activeElement = document.activeElement as HTMLElement | null;
       if (activeElement && (
@@ -837,6 +856,7 @@ export default function Sidebar({
   // Enter key confirmation
   useEffect(() => {
     const handleEnterConfirm = (e: KeyboardEvent) => {
+      if (isEditableTarget(e.target)) return;
       if (e.key !== 'Enter') return;
       if (linkDialogOpen) {
         e.preventDefault();
@@ -978,6 +998,9 @@ export default function Sidebar({
         <div>
           <div className="flex items-center gap-3">
             <h2 className="text-[#595959] text-[16px] font-medium">Animal Annotation</h2>
+            <Link href="/ai-settings" target="_blank" rel="noopener noreferrer" className="ml-auto inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-gray-100 hover:text-slate-900" aria-label="AI Settings" title="AI Settings">
+              <Settings className="h-4 w-4" />
+            </Link>
             <Button variant="ghost" size="icon" onClick={() => window.history.back()} className="h-8 w-8 text-[#595959] hover:text-[#333] hover:bg-gray-100">
               <ArrowLeft className="h-4 w-4" />
             </Button>
@@ -1209,7 +1232,61 @@ export default function Sidebar({
           </button>
         </div>
         {!objectsCollapsed && renderObjectsSection()}
+
+        <div className="flex-shrink-0 pt-2">
+          <button
+            type="button"
+            onClick={() => setGeneratedPagesCollapsed((collapsed) => !collapsed)}
+            className="flex w-full items-center justify-between rounded-md bg-slate-100 px-3 py-2 text-left text-slate-700 transition hover:bg-slate-200 focus:outline-none"
+            aria-expanded={!generatedPagesCollapsed}
+            aria-controls="ai-generated-pages-list"
+          >
+            <span className="font-medium">AI Generated Pages</span>
+            <svg className={`h-4 w-4 transition-transform ${generatedPagesCollapsed ? "" : "rotate-180"}`} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+            </svg>
+          </button>
+
+          {!generatedPagesCollapsed && (
+            <nav id="ai-generated-pages-list" className="mt-2 space-y-1 rounded-md border border-slate-200 bg-white p-2" aria-label="AI generated pages">
+              {generatedPages.length > 0 ? generatedPages.map((page) => (
+                <div key={page.url} className="group flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900">
+                  <button type="button" title={`Open ${page.title} in a new window`} onClick={() => window.open(page.url, "_blank", "width=1200,height=800,resizable=yes,scrollbars=yes")} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+                  <FileCode2 className="h-4 w-4 shrink-0 text-slate-500 group-hover:text-blue-600" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate">{page.title}</span>
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400 group-hover:text-blue-600" aria-hidden="true" />
+                  </button>
+                  <button type="button" title={`Remove ${page.title} from this list`} aria-label={`Remove ${page.title} from generated pages`} onClick={() => setPagePendingRemoval(page.url)} className="rounded p-1 text-slate-400 hover:text-red-600">
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )) : <p className="px-2 py-1 text-xs text-slate-500">No generated pages yet.</p>}
+            </nav>
+          )}
+        </div>
       </CardContent>
+
+      <ConfirmDialog
+        open={pagePendingRemoval !== null}
+        onOpenChange={(open) => {
+          if (!open) setPagePendingRemoval(null);
+        }}
+        title="Remove Generated Page"
+        confirmText="Remove"
+        confirmClassName="bg-red-600 hover:bg-red-700"
+        onConfirm={() => {
+          if (pagePendingRemoval) removeGeneratedPage(pagePendingRemoval);
+          setPagePendingRemoval(null);
+        }}
+        description={
+          <>
+            <p>Remove this page from the AI Generated Pages list?</p>
+            <p className="text-xs text-muted-foreground">
+              This will not delete the generated source code.
+            </p>
+          </>
+        }
+      />
 
       {/* ========== UNIFIED LINK DIALOG ========== */}
       <ConfirmDialog

@@ -18,6 +18,7 @@ import {
 import { Button } from "@/components/ui/Button";
 import { systemGuideSteps } from "./guideContent";
 import { announceSystemGuideStep } from "./events";
+import { isEditableTarget } from "@/utils/isEditableTarget";
 
 type GuideMode = "closed" | "map" | "tour";
 type HighlightRect = Pick<DOMRect, "top" | "right" | "bottom" | "left" | "width" | "height">;
@@ -195,6 +196,7 @@ export default function SystemGuide() {
     if (mode === "closed") return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (isEditableTarget(event.target)) return;
       if (event.isComposing) return;
       if (event.key.startsWith("Arrow")) {
         // Own arrow keys in both guide modes so the video cannot also step.

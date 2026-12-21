@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import DynamicVideo from "@/components/dashboard/DynamicVideo";
 import Sidebar from "@/components/dashboard/Sidebar";
 import { SelectedObject } from "@/types/selection";
+import AIAssistant from "@/components/ai-assistant/AIAssistant";
 
 const MIN_SIDEBAR_WIDTH = 11;
 const MAX_SIDEBAR_WIDTH = 40;
@@ -156,7 +157,7 @@ export function MainFrames() {
       </div>
 
       {/* Dashboard */}
-      <div data-system-guide="dashboard-workspace" className="flex flex-1 min-w-0 min-h-0 flex-col gap-2 overflow-hidden h-full">
+      <div data-system-guide="dashboard-workspace" className="relative flex flex-1 min-w-0 min-h-0 flex-col gap-2 overflow-hidden h-full">
         <DynamicVideo
           selectedObjects={selectedObjects}
           setSelectedObjects={setSelectedObjects}
@@ -165,6 +166,7 @@ export function MainFrames() {
           setClipStartFrame={setClipStartFrame}
           setClipEndFrame={setClipEndFrame}
         />
+        <AIAssistant />
       </div>
     </main>
   );
