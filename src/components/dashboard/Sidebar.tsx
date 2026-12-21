@@ -19,7 +19,7 @@ import { useToast } from "@/components/hooks/use-toast";
 import { objectDelete } from "@/lib/api/objectDelete";
 import { ConfirmDialog } from "@/components/annotation/ConfirmDialog";
 import { SelectedObjectProps } from "@/types";
-import { ArrowLeft, Crop, ExternalLink, FileCode2, PawPrint, X, Settings } from "lucide-react";
+import { ArrowLeft, Crop, ExternalLink, FileCode2, PawPrint, X, Settings, Trash2 } from "lucide-react";
 import { getObjectColor } from "@/lib/objectColors";
 import { interpolateTrajectory } from "@/lib/api/interpolateTrajectory";
 import { recalculateConfusion } from "@/lib/api/recalculateConfusion";
@@ -32,7 +32,7 @@ import {
   NEXT_LINK_START_THRESHOLD_FRAMES,
 } from "@/lib/trajectoryLinking";
 import { isEditableTarget } from "@/utils/isEditableTarget";
-import { GENERATED_PAGES_UPDATED_EVENT, readGeneratedPages, type GeneratedPage } from "@/lib/generatedPages";
+import { GENERATED_PAGES_UPDATED_EVENT, readGeneratedPages, removeGeneratedPage, type GeneratedPage } from "@/lib/generatedPages";
 
 type SidebarProps = SelectedObjectProps & {
   clipStartFrame: number | null;
@@ -103,6 +103,7 @@ export default function Sidebar({
   const [videoInfoCollapsed, setVideoInfoCollapsed] = useState(true);
   const [generatedPagesCollapsed, setGeneratedPagesCollapsed] = useState(true);
   const [generatedPages, setGeneratedPages] = useState<GeneratedPage[]>([]);
+  const [pagePendingRemoval, setPagePendingRemoval] = useState<string | null>(null);
   const linkOrderRef = useRef<{ obj1: any; obj2: any } | null>(null);
 
   useEffect(() => {
@@ -1249,16 +1250,43 @@ export default function Sidebar({
           {!generatedPagesCollapsed && (
             <nav id="ai-generated-pages-list" className="mt-2 space-y-1 rounded-md border border-slate-200 bg-white p-2" aria-label="AI generated pages">
               {generatedPages.length > 0 ? generatedPages.map((page) => (
-                <button key={page.url} type="button" title={`Open ${page.title} in a new window`} onClick={() => window.open(page.url, "_blank", "width=1200,height=800,resizable=yes,scrollbars=yes")} className="group flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900">
+                <div key={page.url} className="group flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900">
+                  <button type="button" title={`Open ${page.title} in a new window`} onClick={() => window.open(page.url, "_blank", "width=1200,height=800,resizable=yes,scrollbars=yes")} className="flex min-w-0 flex-1 items-center gap-2 text-left">
                   <FileCode2 className="h-4 w-4 shrink-0 text-slate-500 group-hover:text-blue-600" aria-hidden="true" />
                   <span className="min-w-0 flex-1 truncate">{page.title}</span>
                   <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400 group-hover:text-blue-600" aria-hidden="true" />
-                </button>
+                  </button>
+                  <button type="button" title={`Remove ${page.title} from this list`} aria-label={`Remove ${page.title} from generated pages`} onClick={() => setPagePendingRemoval(page.url)} className="rounded p-1 text-slate-400 hover:text-red-600">
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
               )) : <p className="px-2 py-1 text-xs text-slate-500">No generated pages yet.</p>}
             </nav>
           )}
         </div>
       </CardContent>
+
+      <ConfirmDialog
+        open={pagePendingRemoval !== null}
+        onOpenChange={(open) => {
+          if (!open) setPagePendingRemoval(null);
+        }}
+        title="Remove Generated Page"
+        confirmText="Remove"
+        confirmClassName="bg-red-600 hover:bg-red-700"
+        onConfirm={() => {
+          if (pagePendingRemoval) removeGeneratedPage(pagePendingRemoval);
+          setPagePendingRemoval(null);
+        }}
+        description={
+          <>
+            <p>Remove this page from the AI Generated Pages list?</p>
+            <p className="text-xs text-muted-foreground">
+              This will not delete the generated source code.
+            </p>
+          </>
+        }
+      />
 
       {/* ========== UNIFIED LINK DIALOG ========== */}
       <ConfirmDialog

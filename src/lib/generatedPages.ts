@@ -33,3 +33,10 @@ export function registerGeneratedPage(page: GeneratedPage) {
   window.localStorage.setItem(GENERATED_PAGES_STORAGE_KEY, JSON.stringify(next));
   window.dispatchEvent(new Event(GENERATED_PAGES_UPDATED_EVENT));
 }
+
+export function removeGeneratedPage(url: string) {
+  if (typeof window === "undefined") return;
+  const pages = readGeneratedPages().filter((page) => page.url !== url);
+  window.localStorage.setItem(GENERATED_PAGES_STORAGE_KEY, JSON.stringify(pages));
+  window.dispatchEvent(new Event(GENERATED_PAGES_UPDATED_EVENT));
+}
