@@ -13,7 +13,7 @@ type Message = {
   previewUrl?: string;
   previewTitle?: string;
   action?: LinkAction;
-  actionType?: 'confirmation_required';
+  actionType?: 'confirmation_required' | 'interpolation_confirmation_required';
   candidateSelection?: CandidateSelection;
   requestId?: string;
   executionLog?: ExecutionEvent[];
@@ -21,58 +21,12 @@ type Message = {
 };
 
 type ExecutionEvent = { step: string; status: string; timestamp?: string; agent?: string; tool?: string; action?: string };
-type ActivityEvent = { id: string; message: string; stage: string; status: 'running' | 'completed' | 'failed'; timestamp: string };
-
-const TERMINAL_STATUSES = ['completed', 'failed'];
-
-function mergeActivity(streamed: ActivityEvent[] = [], final: ActivityEvent[] = [], terminal: 'completed' | 'failed'): ActivityEvent[] {
-  const byId = new Map<string, ActivityEvent>();
-  const order: string[] = [];
-  // The backend's final list is authoritative (already deduplicated); streamed entries are only a fallback.
-  for (const entry of final.length ? final : streamed) {
-    const existing = byId.get(entry.id);
-    if (!existing) order.push(entry.id);
-    // Never let a late/stale "running" entry overwrite a terminal status.
-    if (existing && TERMINAL_STATUSES.includes(existing.status) && entry.status === 'running') continue;
-    byId.set(entry.id, entry);
-  }
-  return order.map((id) => {
-    const entry = byId.get(id) as ActivityEvent;
-    return entry.status === 'running' ? { ...entry, status: terminal } : entry;
-  });
-}
-
-async function readAssistantStream(response: Response, onActivity: (event: ActivityEvent) => void) {
-  if (!response.body) throw new Error('The AI backend did not provide a response stream.');
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  let finalData: Record<string, unknown> | null = null;
-  while (true) {
-    const { value, done } = await reader.read();
-    buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
-    const blocks = buffer.split('\n\n');
-    buffer = blocks.pop() || '';
-    for (const block of blocks) {
-      const eventName = block.match(/^event:\s*(\S+)/m)?.[1];
-      const dataLine = block.match(/^data:\s*(.*)$/m)?.[1];
-      if (!dataLine) continue;
-      let payload: Record<string, unknown>;
-      try { payload = JSON.parse(dataLine); } catch { continue; }
-      if (eventName === 'activity') onActivity(payload as ActivityEvent);
-      if (eventName === 'final') finalData = payload;
-      if (eventName === 'error') throw new Error(typeof payload.response === 'string' ? payload.response : 'The AI request failed.');
-    }
-    if (done) break;
-  }
-  if (!finalData) throw new Error('The AI backend ended without a final response.');
-  return finalData;
-}
+type ActivityEvent = { message: string; stage: string; status: 'running' | 'completed' | 'failed'; timestamp: string };
 
 type LinkAction = {
   action_id: string;
   project_id: number;
-  action_kind?: 'interpolation';
+  action_kind?: 'link' | 'interpolation' | 'code_update';
   object_id?: number | null;
   gap_count?: number;
   object_1_id?: number;
@@ -81,6 +35,10 @@ type LinkAction = {
   object_2_id?: number;
   object_2_start?: number;
   object_2_end?: number;
+  project?: string;
+  relative_path?: string;
+  summary?: string;
+  diff_preview?: string;
 };
 
 type Candidate = {
@@ -152,8 +110,7 @@ export default function AIAssistant() {
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [selectedCandidate, setSelectedCandidate] = useState<string | null>(null);
   const [apiStatus, setApiStatus] = useState<'loading' | 'connected' | 'missing' | 'disabled' | 'unavailable' | 'unexpected'>('loading');
-  const [activeActivityId, setActiveActivityId] = useState<number | null>(null);
-  const [currentActivity, setCurrentActivity] = useState<ActivityEvent | null>(null);
+  const [liveActivity, setLiveActivity] = useState<string[]>([]);
   const nextId = useRef(1);
   const conversationId = useRef<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -191,17 +148,17 @@ export default function AIAssistant() {
     const message = input.trim();
     if (!message || isLoading || apiStatus !== 'connected') return;
 
-    const assistantId = nextId.current++;
-    setActiveActivityId(assistantId);
-    setCurrentActivity(null);
     setMessages((current) => [
       ...current,
       { id: nextId.current++, role: 'user', content: message },
-      { id: assistantId, role: 'assistant', content: '', activityLogs: [] },
     ]);
     setInput('');
     setError(null);
     setIsLoading(true);
+    setLiveActivity(['Request received', 'Selecting the best agent']);
+    const activityTimer = window.setInterval(() => setLiveActivity((current) => [
+      ...current.slice(-2), current.at(-1) === 'Selecting the best agent' ? 'Running agent tools' : 'Preparing response',
+    ]), 900);
 
     try {
       const activeProjectId = Number(sessionStorage.getItem('projectId'));
@@ -222,24 +179,16 @@ export default function AIAssistant() {
         body: JSON.stringify(requestBody),
       });
 
-      const data = await readAssistantStream(response, (event) => {
-        // Every newly started backend operation replaces the single live message.
-        if (event.status === 'running') setCurrentActivity({ ...event });
-        setMessages((current) => current.map((item) => {
-          if (item.id !== assistantId) return item;
-          const history = item.activityLogs || [];
-          const index = history.findIndex((entry) => entry.id === event.id);
-          const next = index < 0 ? [...history, event] : history.map((entry, position) => position === index ? event : entry);
-          return { ...item, activityLogs: next };
-        }));
-      }) as { success?: boolean; agent?: string; response?: string; preview_url?: string; preview_title?: string; error?: string; action_type?: string; action?: LinkAction; candidate_selection?: CandidateSelection; conversation_id?: string; request_id?: string; execution_log?: ExecutionEvent[]; activity_logs?: ActivityEvent[] };
+      const data: { success?: boolean; agent?: string; response?: string; preview_url?: string; preview_title?: string; error?: string; action_type?: string; action?: LinkAction; candidate_selection?: CandidateSelection; conversation_id?: string; request_id?: string; execution_log?: ExecutionEvent[]; activity_logs?: ActivityEvent[] } = await response.json();
       if (data.conversation_id) conversationId.current = data.conversation_id;
       if (!response.ok || !data.success || typeof data.response !== 'string') {
         throw new Error(data.error || 'The assistant could not process that request.');
       }
 
-      setMessages((current) => current.map((item) => item.id === assistantId ? {
-          id: assistantId,
+      setMessages((current) => [
+        ...current,
+        {
+          id: nextId.current++,
           role: 'assistant',
           content: data.agent === 'CODE' && data.preview_url
             ? `${data.response}\n\nSuccess — this page is also available in the AI Generated Pages sidebar.`
@@ -253,19 +202,17 @@ export default function AIAssistant() {
           candidateSelection: data.action_type === 'candidate_selection_required' ? data.candidate_selection : undefined,
           requestId: data.request_id,
           executionLog: data.execution_log,
-          activityLogs: mergeActivity(item.activityLogs, data.activity_logs, 'completed'),
-        } : item));
-      setCurrentActivity(null);
+          activityLogs: data.activity_logs,
+        },
+      ]);
       if (data.agent === 'CODE' && data.preview_url) {
         registerGeneratedPage({ url: data.preview_url, title: data.preview_title?.trim() || 'AI Generated Page' });
       }
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Unable to reach the AI assistant.');
-      setMessages((current) => current.map((item) => item.id === assistantId
-        ? { ...item, activityLogs: mergeActivity(item.activityLogs, [], 'failed') } : item));
     } finally {
-      setCurrentActivity(null);
-      setActiveActivityId(null);
+      window.clearInterval(activityTimer);
+      setLiveActivity([]);
       setIsLoading(false);
     }
   }
@@ -385,16 +332,9 @@ export default function AIAssistant() {
             {apiStatus === 'unexpected' && <div className="flex h-full flex-col items-center justify-center rounded-xl border border-red-200 bg-red-50 p-6 text-center text-red-900"><h3 className="text-lg font-semibold">Unexpected AI backend response</h3><p className="mt-2 max-w-xs text-sm">APT could not understand the backend’s configuration response.</p><button type="button" onClick={() => void refreshApiStatus()} className="mt-5 rounded-md bg-red-900 px-4 py-2 text-sm font-medium text-white">Retry connection</button></div>}
             {apiStatus === 'connected' && messages.map((message) => (
               <div key={message.id} className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                <div className={`group relative max-w-[85%] ${message.role === 'assistant' && activeActivityId === message.id && !message.content ? 'text-sm text-muted-foreground' : `rounded-lg px-3 py-2 text-sm ${message.role === 'user' ? 'bg-primary text-primary-foreground' : 'bg-background text-foreground shadow-sm'}`}`}>
+                <div className={`group relative max-w-[85%] rounded-lg px-3 py-2 text-sm ${message.role === 'user' ? 'bg-primary text-primary-foreground' : 'bg-background text-foreground shadow-sm'}`}>
                   <div className="whitespace-pre-wrap pr-6">{renderMessageContent(message.content)}</div>
-                  {message.activityLogs && (activeActivityId === message.id ? (() => {
-                    if (!currentActivity) return null;
-                    return <div className="mt-3 border-t pt-2 text-xs" aria-live="polite">
-                      <div className="text-muted-foreground">
-                        <Loader2 className="mr-1 inline-block h-3 w-3 animate-spin" aria-label="In progress" /> {currentActivity.message}
-                      </div>
-                    </div>;
-                  })() : <details className="mt-3 border-t pt-2 text-xs"><summary className="cursor-pointer text-muted-foreground">Activity · {message.activityLogs.length} steps</summary><div className="mt-2 space-y-1">{message.activityLogs.map((event) => <div key={event.id} className={event.status === 'failed' ? 'text-destructive' : event.status === 'completed' ? 'text-emerald-700' : 'text-muted-foreground'}>{event.status === 'completed' ? '✓' : event.status === 'failed' ? '!' : <Loader2 className="mr-1 inline-block h-3 w-3 animate-spin" aria-label="In progress" />} {event.message}</div>)}</div></details>)}
+                  {(message.activityLogs || message.executionLog) && <details className="mt-3 border-t pt-2 text-xs"><summary className="cursor-pointer text-muted-foreground">Activity{message.requestId ? ` · ${message.requestId.slice(0, 8)}` : ''}</summary><div className="mt-2 space-y-1">{message.activityLogs ? message.activityLogs.map((event, index) => <div key={`${event.timestamp}-${index}`}><span className={event.status === 'failed' ? 'text-destructive' : event.status === 'completed' ? 'text-emerald-700' : 'text-muted-foreground'}>{event.status === 'completed' ? '✓' : event.status === 'failed' ? '!' : '…'} {event.message}</span><span className="ml-2 text-[10px] text-muted-foreground">{event.stage}</span></div>) : message.executionLog?.map((event, index) => <div key={`${event.timestamp}-${index}`}><span className={event.status === 'failed' ? 'text-destructive' : event.status === 'completed' ? 'text-emerald-700' : 'text-muted-foreground'}>{event.status === 'completed' ? '✓' : event.status === 'failed' ? '!' : '…'} {event.step}</span><span className="ml-2 text-[10px] text-muted-foreground">{event.agent || event.tool || event.action || ''}</span></div>)}</div></details>}
                   {message.previewUrl && (
                     <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-2">
                       <a href={message.previewUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 underline underline-offset-2 hover:text-blue-800">
@@ -403,13 +343,30 @@ export default function AIAssistant() {
                     </div>
                   )}
                   {message.action && (
-                    <div className="mt-3 flex gap-2 border-t pt-2">
-                      <button type="button" disabled={actionLoading !== null} onClick={() => void handleLinkAction(message.action!, 'confirm', message.id)} className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">
-                        {actionLoading === message.id.toString() ? 'Processing…' : message.action.action_kind === 'interpolation' ? 'Confirm Interpolation' : 'Confirm Link'}
-                      </button>
-                      <button type="button" disabled={actionLoading !== null} onClick={() => void handleLinkAction(message.action!, 'cancel', message.id)} className="rounded-md border px-3 py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50">
-                        {message.action.action_kind === 'interpolation' ? 'Cancel Interpolation' : 'Cancel Link'}
-                      </button>
+                    <div className="mt-3 space-y-2 border-t pt-2">
+                      {message.action.diff_preview && (
+                        <pre className="max-h-48 overflow-auto rounded bg-muted p-2 text-[11px] font-mono">
+                          {message.action.diff_preview}
+                        </pre>
+                      )}
+                      <div className="flex gap-2">
+                        <button type="button" disabled={actionLoading !== null} onClick={() => void handleLinkAction(message.action!, 'confirm', message.id)} className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">
+                          {actionLoading === message.id.toString()
+                            ? 'Processing…'
+                            : message.action.action_kind === 'interpolation'
+                              ? 'Confirm Interpolation'
+                              : message.action.action_kind === 'code_update'
+                                ? 'Confirm Update'
+                                : 'Confirm Link'}
+                        </button>
+                        <button type="button" disabled={actionLoading !== null} onClick={() => void handleLinkAction(message.action!, 'cancel', message.id)} className="rounded-md border px-3 py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50">
+                          {message.action.action_kind === 'interpolation'
+                            ? 'Cancel Interpolation'
+                            : message.action.action_kind === 'code_update'
+                              ? 'Cancel Update'
+                              : 'Cancel Link'}
+                        </button>
+                      </div>
                     </div>
                   )}
                   {message.candidateSelection && (
@@ -439,12 +396,18 @@ export default function AIAssistant() {
                       ))}
                     </div>
                   )}
-                  {message.content && <button type="button" onClick={() => void copyMessage(message)} className="absolute right-1 top-1 rounded p-1 opacity-0 transition-opacity hover:bg-black/10 group-hover:opacity-100" aria-label="Copy message" title="Copy message">
+                  <button type="button" onClick={() => void copyMessage(message)} className="absolute right-1 top-1 rounded p-1 opacity-0 transition-opacity hover:bg-black/10 group-hover:opacity-100" aria-label="Copy message" title="Copy message">
                     {copiedMessageId === message.id ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
-                  </button>}
+                  </button>
                 </div>
               </div>
             ))}
+            {apiStatus === 'connected' && isLoading && (
+              <div className="flex items-center gap-2 text-sm text-muted-foreground" aria-live="polite">
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                <span>{liveActivity.at(-1) || 'Working…'}</span>
+              </div>
+            )}
             {apiStatus === 'connected' && error && <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">{error}</p>}
             <div ref={messagesEndRef} />
           </div>
