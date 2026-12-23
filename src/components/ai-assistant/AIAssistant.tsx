@@ -1,7 +1,7 @@
 'use client';
 
 import { FormEvent, KeyboardEvent, ReactNode, useEffect, useRef, useState } from 'react';
-import { Bot, Check, Copy, ExternalLink, Loader2, Maximize2, MessageCircle, Minimize2, Send, X, Settings, KeyRound } from 'lucide-react';
+import { Bot, Check, Copy, ExternalLink, Loader2, Maximize2, MessageCircle, Minimize2, Send, X, Settings, KeyRound, PanelLeft } from 'lucide-react';
 import Link from 'next/link';
 import { agentApiUrl, AgentApiError, getAiStatus, getApiKeyStatus } from '@/lib/agentApi';
 import { registerGeneratedPage } from '@/lib/generatedPages';
@@ -19,6 +19,7 @@ type Message = {
   executionLog?: ExecutionEvent[];
   activityLogs?: ActivityEvent[];
 };
+type ConversationSummary = { conversation_id: string; title: string; updated_at?: string };
 
 type ExecutionEvent = { step: string; status: string; timestamp?: string; agent?: string; tool?: string; action?: string };
 type ActivityEvent = { id: string; message: string; stage: string; status: 'running' | 'completed' | 'failed'; timestamp: string };
@@ -148,6 +149,7 @@ export default function AIAssistant() {
   const [messages, setMessages] = useState<Message[]>([welcomeMessage]);
   const [error, setError] = useState<string | null>(null);
   const [isExpanded, setIsExpanded] = useState(false);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [copiedMessageId, setCopiedMessageId] = useState<number | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [selectedCandidate, setSelectedCandidate] = useState<string | null>(null);
@@ -156,6 +158,8 @@ export default function AIAssistant() {
   const [currentActivity, setCurrentActivity] = useState<ActivityEvent | null>(null);
   const nextId = useRef(1);
   const conversationId = useRef<string | null>(null);
+  const clientId = useRef<string | null>(null);
+  const [conversationList, setConversationList] = useState<ConversationSummary[]>([]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -177,7 +181,66 @@ export default function AIAssistant() {
     catch (error) { setApiStatus(error instanceof AgentApiError && error.kind === 'unexpected' ? 'unexpected' : 'unavailable'); }
   }
 
-  useEffect(() => { void refreshApiStatus(); }, []);
+  useEffect(() => {
+    let id = window.localStorage.getItem('apt-ai-client-id');
+    if (!id) { id = crypto.randomUUID(); window.localStorage.setItem('apt-ai-client-id', id); }
+    clientId.current = id;
+    conversationId.current = window.localStorage.getItem('apt-ai-conversation-id');
+    void refreshApiStatus();
+  }, []);
+  useEffect(() => {
+    const handleShortcut = (event: globalThis.KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'b') {
+        event.preventDefault();
+        setIsSidebarOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, []);
+  async function loadConversations() {
+    if (!clientId.current) return;
+    const response = await fetch(`${agentApiUrl().replace(/\/$/, '')}/api/v1/ai/conversations/?client_id=${clientId.current}`);
+    if (response.ok) setConversationList((await response.json()).conversations || []);
+  }
+  async function openConversation(id: string) {
+    if (!clientId.current) return;
+    const response = await fetch(`${agentApiUrl().replace(/\/$/, '')}/api/v1/ai/conversations/${id}/?client_id=${clientId.current}`);
+    if (!response.ok) return;
+    const data = await response.json(); conversationId.current = id; window.localStorage.setItem('apt-ai-conversation-id', id);
+    setMessages((data.messages || []).map((item: { id: number; role: 'user' | 'assistant'; content: string }) => ({ id: item.id, role: item.role, content: item.content })));
+    setError(null); setSelectedCandidate(null); setCurrentActivity(null);
+  }
+  async function newConversation() {
+    if (!clientId.current) return;
+    const response = await fetch(`${agentApiUrl().replace(/\/$/, '')}/api/v1/ai/conversations/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_id: clientId.current }) });
+    if (!response.ok) return;
+    const data = await response.json(); conversationId.current = data.conversation_id; window.localStorage.setItem('apt-ai-conversation-id', data.conversation_id);
+    setMessages([welcomeMessage]); setError(null); setSelectedCandidate(null); await loadConversations();
+  }
+  async function renameConversation(id: string, currentTitle: string) {
+    const title = window.prompt('Conversation title', currentTitle)?.trim();
+    if (!title || !clientId.current) return;
+    await fetch(`${agentApiUrl().replace(/\/$/, '')}/api/v1/ai/conversations/${id}/`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_id: clientId.current, title }) });
+    await loadConversations();
+  }
+  async function deleteConversation(id: string) {
+    if (!clientId.current || !window.confirm('Delete this conversation?')) return;
+    const response = await fetch(`${agentApiUrl().replace(/\/$/, '')}/api/v1/ai/conversations/${id}/`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_id: clientId.current }) });
+    if (!response.ok) {
+      setError('Unable to delete this conversation.');
+      return;
+    }
+    if (conversationId.current === id) {
+      conversationId.current = null;
+      window.localStorage.removeItem('apt-ai-conversation-id');
+      setMessages([welcomeMessage]);
+      setSelectedCandidate(null);
+      setCurrentActivity(null);
+    }
+    await loadConversations();
+  }
+  useEffect(() => { if (isOpen) void loadConversations(); }, [isOpen]);
   useEffect(() => {
     if (!isOpen) return;
     void refreshApiStatus();
@@ -209,9 +272,10 @@ export default function AIAssistant() {
         Number.isSafeInteger(activeProjectId) ? activeProjectId : null
       );
       const apiUrl = agentApiUrl();
-      const requestBody: { message: string; project_id: number | null; conversation_id?: string } = {
+      const requestBody: { message: string; project_id: number | null; conversation_id?: string; client_id: string } = {
         message,
         project_id: projectId,
+        client_id: clientId.current || '',
       };
       if (typeof conversationId.current === 'string' && conversationId.current.trim()) {
         requestBody.conversation_id = conversationId.current;
@@ -233,7 +297,7 @@ export default function AIAssistant() {
           return { ...item, activityLogs: next };
         }));
       }) as { success?: boolean; agent?: string; response?: string; preview_url?: string; preview_title?: string; error?: string; action_type?: string; action?: LinkAction; candidate_selection?: CandidateSelection; conversation_id?: string; request_id?: string; execution_log?: ExecutionEvent[]; activity_logs?: ActivityEvent[] };
-      if (data.conversation_id) conversationId.current = data.conversation_id;
+      if (data.conversation_id) { conversationId.current = data.conversation_id; window.localStorage.setItem('apt-ai-conversation-id', data.conversation_id); void loadConversations(); }
       if (!response.ok || !data.success || typeof data.response !== 'string') {
         throw new Error(data.error || 'The assistant could not process that request.');
       }
@@ -358,7 +422,7 @@ export default function AIAssistant() {
   return (
     <div className="absolute bottom-4 right-4 z-50 flex flex-col items-end gap-3">
       {isOpen && (
-        <section className={`${isExpanded ? 'h-[min(800px,calc(100vh-5rem))] w-[min(720px,calc(100vw-2rem))]' : 'h-[min(600px,calc(100vh-7rem))] w-[min(380px,calc(100vw-2rem))]'} flex flex-col overflow-hidden rounded-xl border bg-background shadow-2xl`} aria-label="APT AI Assistant">
+        <section className={`${isExpanded ? 'h-[min(800px,calc(100vh-5rem))] w-[min(960px,calc(100vw-2rem))]' : 'h-[min(600px,calc(100vh-7rem))] w-[min(520px,calc(100vw-2rem))]'} flex flex-col overflow-hidden rounded-xl border bg-background shadow-2xl`} aria-label="APT AI Assistant">
           <header className="flex items-center justify-between bg-primary px-4 py-3 text-primary-foreground">
             <div className="flex items-center gap-2">
               <Bot className="h-5 w-5" aria-hidden="true" />
@@ -378,7 +442,30 @@ export default function AIAssistant() {
             </div>
           </header>
 
-          <div className="flex-1 space-y-3 overflow-y-auto bg-muted/20 p-4">
+          <div className="flex min-h-0 flex-1">
+            {isSidebarOpen && <aside className="w-44 shrink-0 overflow-y-auto border-r bg-background p-2 text-xs">
+              <div className="mb-2 flex items-center gap-1">
+                <button type="button" onClick={() => void newConversation()} className="flex-1 rounded-md bg-primary px-2 py-1.5 text-left font-medium text-primary-foreground">+ New Chat</button>
+                <div className="group relative">
+                  <button type="button" onClick={() => setIsSidebarOpen((open) => !open)} className="rounded-md border p-1.5 text-muted-foreground hover:bg-muted" aria-label="Toggle sidebar" aria-expanded={isSidebarOpen}>
+                    <PanelLeft className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                  <div role="tooltip" className="pointer-events-none absolute right-0 top-full z-50 mt-2 hidden whitespace-nowrap rounded-md bg-gray-950 px-2.5 py-1.5 text-xs text-white shadow-lg group-hover:block">
+                    Toggle sidebar <kbd className="ml-1 rounded border border-gray-600 px-1 py-0.5 font-mono text-[10px]">⌘B / Ctrl+B</kbd>
+                  </div>
+                </div>
+              </div>
+              {conversationList.map((conversation) => <div key={conversation.conversation_id} className="group mb-1 flex items-center rounded hover:bg-muted"><button type="button" onClick={() => void openConversation(conversation.conversation_id)} className={`min-w-0 flex-1 truncate px-2 py-1.5 text-left ${conversation.conversation_id === conversationId.current ? 'font-medium' : ''}`}>{conversation.title}</button><button type="button" title="Rename" onClick={() => void renameConversation(conversation.conversation_id, conversation.title)} className="hidden px-1 text-muted-foreground group-hover:inline">✎</button><button type="button" title="Delete" onClick={() => void deleteConversation(conversation.conversation_id)} className="hidden px-1 text-destructive group-hover:inline">×</button></div>)}
+            </aside>}
+            {!isSidebarOpen && <div className="group relative shrink-0 border-r bg-background p-1">
+              <button type="button" onClick={() => setIsSidebarOpen(true)} className="rounded-md border p-1.5 text-muted-foreground hover:bg-muted" aria-label="Open sidebar" aria-expanded={false}>
+                <PanelLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <div role="tooltip" className="pointer-events-none absolute left-full top-0 z-50 mt-0 hidden whitespace-nowrap rounded-md bg-gray-950 px-2.5 py-1.5 text-xs text-white shadow-lg group-hover:block">
+                Toggle sidebar <kbd className="ml-1 rounded border border-gray-600 px-1 py-0.5 font-mono text-[10px]">⌘B / Ctrl+B</kbd>
+              </div>
+            </div>}
+            <div className="flex-1 space-y-3 overflow-y-auto bg-muted/20 p-4">
             {apiStatus === 'loading' && <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" /> Checking Claude connection…</div>}
             {(apiStatus === 'missing' || apiStatus === 'disabled') && <div className="flex h-full flex-col items-center justify-center rounded-xl border border-orange-200 bg-orange-50 p-6 text-center text-orange-950"><div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#D97757] text-2xl font-bold text-white">A</div><h3 className="mt-4 text-lg font-semibold">{apiStatus === 'disabled' ? 'AI Assistant Disabled' : 'AI Not Configured'}</h3><p className="mt-2 max-w-xs text-sm">{apiStatus === 'disabled' ? 'The APT AI Assistant is currently disabled.' : 'Configure an Anthropic API key and Claude model to use the APT AI Assistant.'}</p>{apiStatus === 'missing' && <Link href="/ai-settings" target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex items-center gap-2 rounded-md bg-orange-900 px-4 py-2 text-sm font-medium text-white hover:bg-orange-950"><KeyRound className="h-4 w-4" /> Configure AI</Link>}</div>}
             {apiStatus === 'unavailable' && <div className="flex h-full flex-col items-center justify-center rounded-xl border border-red-200 bg-red-50 p-6 text-center text-red-900"><h3 className="text-lg font-semibold">Claude connection unavailable</h3><p className="mt-2 max-w-xs text-sm">APT could not reach the AI backend. Your API key status is unknown.</p><button type="button" onClick={() => void refreshApiStatus()} className="mt-5 rounded-md bg-red-900 px-4 py-2 text-sm font-medium text-white">Retry connection</button></div>}
@@ -446,7 +533,8 @@ export default function AIAssistant() {
               </div>
             ))}
             {apiStatus === 'connected' && error && <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">{error}</p>}
-            <div ref={messagesEndRef} />
+              <div ref={messagesEndRef} />
+            </div>
           </div>
 
           {apiStatus === 'connected' && <form onSubmit={sendMessage} className="flex gap-2 border-t bg-background p-3">
