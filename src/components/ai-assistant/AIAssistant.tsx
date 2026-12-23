@@ -22,6 +22,7 @@ type Message = {
 
 type ExecutionEvent = { step: string; status: string; timestamp?: string; agent?: string; tool?: string; action?: string };
 type ActivityEvent = { message: string; stage: string; status: 'running' | 'completed' | 'failed'; timestamp: string };
+type AssistantResponse = { success?: boolean; agent?: string; response?: string; preview_url?: string; preview_title?: string; error?: string; action_type?: string; action?: LinkAction; candidate_selection?: CandidateSelection; conversation_id?: string; request_id?: string; execution_log?: ExecutionEvent[]; activity_logs?: ActivityEvent[] };
 
 type LinkAction = {
   action_id: string;
@@ -62,6 +63,43 @@ const welcomeMessage: Message = {
   role: 'assistant',
   content: "Hi! I'm your APT AI Assistant. How can I help you?",
 };
+
+async function readAssistantStream(response: Response, onActivity: (event: ActivityEvent) => void): Promise<AssistantResponse> {
+  if (!response.body) throw new Error('The assistant returned an empty response.');
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let finalData: AssistantResponse | null = null;
+  let streamError: AssistantResponse | null = null;
+
+  const processBlock = (block: string) => {
+    const lines = block.split(/\r?\n/);
+    const eventName = lines.find((line) => line.startsWith('event:'))?.slice(6).trim();
+    const data = lines.filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim()).join('\n');
+    if (!eventName || !data) return; // Includes the initial SSE comment: ": connected".
+    try {
+      const payload = JSON.parse(data) as AssistantResponse;
+      if (eventName === 'activity') onActivity(payload as ActivityEvent);
+      if (eventName === 'final') finalData = payload;
+      if (eventName === 'error') streamError = payload;
+    } catch {
+      throw new Error('The assistant returned an invalid event.');
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    buffer += decoder.decode(value, { stream: !done });
+    const blocks = buffer.split(/\r?\n\r?\n/);
+    buffer = blocks.pop() ?? '';
+    blocks.forEach(processBlock);
+    if (done) break;
+  }
+  if (buffer.trim()) processBlock(buffer);
+  if (streamError) throw new Error(streamError.error || streamError.response || 'The assistant could not process that request.');
+  if (!finalData) throw new Error('The assistant did not return a final response.');
+  return finalData;
+}
 
 function getExplicitProjectId(message: string): number | null {
   const match = message.match(/\bproject\s*[_-]?\s*id\s*[:=]?\s*(\d+)\b/i);
@@ -179,7 +217,9 @@ export default function AIAssistant() {
         body: JSON.stringify(requestBody),
       });
 
-      const data: { success?: boolean; agent?: string; response?: string; preview_url?: string; preview_title?: string; error?: string; action_type?: string; action?: LinkAction; candidate_selection?: CandidateSelection; conversation_id?: string; request_id?: string; execution_log?: ExecutionEvent[]; activity_logs?: ActivityEvent[] } = await response.json();
+      const data = response.headers.get('content-type')?.includes('text/event-stream')
+        ? await readAssistantStream(response, (activity) => setLiveActivity((current) => [...current.slice(-2), activity.message]))
+        : await response.json() as AssistantResponse;
       if (data.conversation_id) conversationId.current = data.conversation_id;
       if (!response.ok || !data.success || typeof data.response !== 'string') {
         throw new Error(data.error || 'The assistant could not process that request.');
