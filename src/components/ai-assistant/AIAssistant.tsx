@@ -18,11 +18,12 @@ type Message = {
   requestId?: string;
   executionLog?: ExecutionEvent[];
   activityLogs?: ActivityEvent[];
+  quickAction?: string;
 };
 
 type ExecutionEvent = { step: string; status: string; timestamp?: string; agent?: string; tool?: string; action?: string };
 type ActivityEvent = { message: string; stage: string; status: 'running' | 'completed' | 'failed'; timestamp: string };
-type AssistantResponse = { success?: boolean; agent?: string; response?: string; preview_url?: string; preview_title?: string; error?: string; action_type?: string; action?: LinkAction; candidate_selection?: CandidateSelection; conversation_id?: string; request_id?: string; execution_log?: ExecutionEvent[]; activity_logs?: ActivityEvent[] };
+type AssistantResponse = { success?: boolean; agent?: string; response?: string; preview_url?: string; preview_title?: string; error?: string; action_type?: string; quick_action?: string; action?: LinkAction; candidate_selection?: CandidateSelection; conversation_id?: string; request_id?: string; execution_log?: ExecutionEvent[]; activity_logs?: ActivityEvent[] };
 
 type LinkAction = {
   action_id: string;
@@ -63,6 +64,16 @@ const welcomeMessage: Message = {
   role: 'assistant',
   content: "Hi! I'm your APT AI Assistant. How can I help you?",
 };
+
+const quickActions = [
+  { label: 'Find Missing Frames', prompt: 'Find missing frames. Which object should I check?' },
+  { label: 'Find Link Candidates', prompt: 'Find link candidates. Which object ID should I use?' },
+  { label: 'Trajectory Overview', prompt: 'Show a trajectory overview. Should I show all trajectories or a specific object?' },
+  { label: 'Swap Objects', prompt: 'Swap objects.' },
+  { label: 'Break Object', prompt: 'Break an object.' },
+  { label: 'Delete Object', prompt: 'Delete an object.' },
+  { label: 'Clip Object', prompt: 'Clip an object.' },
+];
 
 async function readAssistantStream(response: Response, onActivity: (event: ActivityEvent) => void): Promise<AssistantResponse> {
   if (!response.body) throw new Error('The assistant returned an empty response.');
@@ -181,9 +192,9 @@ export default function AIAssistant() {
     return () => window.removeEventListener('focus', handleFocus);
   }, [isOpen]);
 
-  async function sendMessage(event?: FormEvent) {
+  async function sendMessage(event?: FormEvent, overrideMessage?: string) {
     event?.preventDefault();
-    const message = input.trim();
+    const message = (overrideMessage ?? input).trim();
     if (!message || isLoading || apiStatus !== 'connected') return;
 
     setMessages((current) => [
@@ -243,8 +254,17 @@ export default function AIAssistant() {
           requestId: data.request_id,
           executionLog: data.execution_log,
           activityLogs: data.activity_logs,
+          quickAction: data.action_type === 'quick_action_follow_up' ? data.quick_action : undefined,
         },
       ]);
+      if (data.action_type === 'quick_action_follow_up') {
+        if (data.quick_action === 'link_candidates') setInput('Find link candidates for object ID: ');
+        if (data.quick_action === 'link_objects') setInput('Link object IDs: ');
+        if (data.quick_action === 'swap') setInput('Swap object IDs: ');
+        if (data.quick_action === 'break') setInput('Break object ID: ');
+        if (data.quick_action === 'delete') setInput('Delete object ID: ');
+        if (data.quick_action === 'clip') setInput('Clip object ID: ');
+      }
       if (data.agent === 'CODE' && data.preview_url) {
         registerGeneratedPage({ url: data.preview_url, title: data.preview_title?.trim() || 'AI Generated Page' });
       }
@@ -436,12 +456,42 @@ export default function AIAssistant() {
                       ))}
                     </div>
                   )}
+                  {message.quickAction === 'missing_frames' && (
+                    <div className="mt-3 grid gap-2 border-t pt-3">
+                      <button type="button" onClick={() => void sendMessage(undefined, 'Find missing frames for all objects')} className="rounded-md border px-3 py-2 text-left text-xs font-medium hover:border-primary hover:bg-primary/5">Find missing frames for all objects</button>
+                      <button type="button" onClick={() => setInput('Find missing frames for object ID: ')} className="rounded-md border px-3 py-2 text-left text-xs font-medium hover:border-primary hover:bg-primary/5">Find missing frames for a specific object ID</button>
+                    </div>
+                  )}
+                  {message.quickAction === 'link_objects' && (
+                    <div className="mt-3 border-t pt-3">
+                      <button type="button" onClick={() => setInput('Link object IDs: ')} className="rounded-md border px-3 py-2 text-left text-xs font-medium hover:border-primary hover:bg-primary/5">Enter two object IDs</button>
+                    </div>
+                  )}
+                  {message.quickAction === 'link_candidates' && (
+                    <div className="mt-3 border-t pt-3">
+                      <button type="button" onClick={() => setInput('Find link candidates for object ID: ')} className="rounded-md border px-3 py-2 text-left text-xs font-medium hover:border-primary hover:bg-primary/5">Enter an object ID</button>
+                    </div>
+                  )}
                   <button type="button" onClick={() => void copyMessage(message)} className="absolute right-1 top-1 rounded p-1 opacity-0 transition-opacity hover:bg-black/10 group-hover:opacity-100" aria-label="Copy message" title="Copy message">
                     {copiedMessageId === message.id ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
                   </button>
                 </div>
               </div>
             ))}
+            {apiStatus === 'connected' && messages.length === 1 && !isLoading && (
+              <div className="grid grid-cols-2 gap-2" aria-label="Quick actions">
+                {quickActions.map((action) => (
+                  <button
+                    key={action.label}
+                    type="button"
+                    onClick={() => void sendMessage(undefined, action.prompt)}
+                    className="rounded-md border bg-background px-2.5 py-2 text-left text-xs font-medium shadow-sm transition-colors hover:border-primary hover:bg-primary/5"
+                  >
+                    {action.label}
+                  </button>
+                ))}
+              </div>
+            )}
             {apiStatus === 'connected' && isLoading && (
               <div className="flex items-center gap-2 text-sm text-muted-foreground" aria-live="polite">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
