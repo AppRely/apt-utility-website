@@ -3022,6 +3022,32 @@ export default function DynamicVideo({
 
   const [showShortcutModal, setShowShortcutModal] = useState(false);
   const [showObjectSelection, setShowObjectSelection] = useState(false);
+  const [showShortcutNumbers, setShowShortcutNumbers] = useState(true);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("apt.showShortcutNumbers");
+      if (saved === "false") setShowShortcutNumbers(false);
+    } catch {
+      // Ignore storage access failures in restricted environments.
+    }
+  }, []);
+
+  const toggleShortcutNumbers = useCallback(() => {
+    setShowShortcutNumbers((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("apt.showShortcutNumbers", String(next));
+      } catch {
+        // Ignore storage access failures in restricted environments.
+      }
+      safeToast({
+        title: next ? "Shortcut numbers shown" : "Shortcut numbers hidden",
+        duration: 1200,
+      });
+      return next;
+    });
+  }, [safeToast]);
   const shortcuts = [
     // ===== NEW: General category with Refresh =====
     { category: "General", items: [
@@ -3054,6 +3080,7 @@ export default function DynamicVideo({
       { action: "Toggle BBox Scale 3×", key: "Z" },
       { action: "Toggle Skeleton", key: "K" },
       { action: "Toggle Suggestions", key: "Y" },
+      { action: "Toggle Shortcut Numbers", key: "H" },
     ] },
     { category: "Selection", items: [
       { action: "Select as first object", key: "0-9" },
@@ -3558,11 +3585,17 @@ export default function DynamicVideo({
           break;
         case "Slash": e.preventDefault(); setShowShortcutModal(prev => !prev); break;
         case "KeyO": e.preventDefault(); setShowObjectSelection(prev => !prev); break;
+        case "KeyH":
+          if (!e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+            e.preventDefault();
+            toggleShortcutNumbers();
+          }
+          break;
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [video, togglePlayPause, handleSkip, handleFrameStep, handleZoomIn, handleZoomOut, selectedObjects, handleFrameJump, handleBreakNavigationJump, safeToast, mounted, autoPanEnabled, openUniqueIdsPopup, openConfusionPopup, objectsInCurrentFrame, objectPage, totalPages, pageSize, selectObjectForSlot, bboxScale, clipStartFrame, setClipStartFrame, setClipEndFrame, currentFrame, projectId, loadLinkingSuggestions, nextFrameLinkMatches, setSelectedObjects, areTrajectoryGapsLoading, trajectoryGaps, uniqueIdsData]);
+  }, [video, togglePlayPause, handleSkip, handleFrameStep, handleZoomIn, handleZoomOut, selectedObjects, handleFrameJump, handleBreakNavigationJump, safeToast, mounted, autoPanEnabled, openUniqueIdsPopup, openConfusionPopup, objectsInCurrentFrame, objectPage, totalPages, pageSize, selectObjectForSlot, bboxScale, clipStartFrame, setClipStartFrame, setClipEndFrame, currentFrame, projectId, loadLinkingSuggestions, nextFrameLinkMatches, setSelectedObjects, areTrajectoryGapsLoading, trajectoryGaps, uniqueIdsData, toggleShortcutNumbers]);
 
   // shortcutMap based on currentPageObjects
   const shortcutMap = useMemo(() => {
@@ -3846,7 +3879,7 @@ export default function DynamicVideo({
                   const boxTop = (minY + maxY) / 2 - (boxHeight / 2) * bboxScale - 5;
                   const labelBottom = boxTop - getBBoxStrokeWidth() / 2 - getLabelOffset();
                   const shortcutKey = shortcutMap.get(a.object_id);
-                  const labelText = `${a.object_id}${!isPlaying && shortcutKey ? ` : (${shortcutKey})` : ''}`;
+                  const labelText = `${a.object_id}${!isPlaying && showShortcutNumbers && shortcutKey ? ` : (${shortcutKey})` : ''}`;
 
                   const mappedCoords = a.coordinates.map(([x, y]) => ({
                     x: mapX(x),
@@ -4367,6 +4400,21 @@ export default function DynamicVideo({
                   >
                     <span>📋</span>
                     <span>Object Selection</span>
+                  </button>
+
+                  <button
+                    data-system-guide="menu-shortcut-numbers"
+                    onClick={toggleShortcutNumbers}
+                    aria-pressed={showShortcutNumbers}
+                    className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium hover:bg-slate-100 transition-all text-slate-700"
+                  >
+                    <span className="flex items-center gap-3">
+                      <span>#</span>
+                      <span>Shortcut Numbers (H)</span>
+                    </span>
+                    <span className={`text-xs font-semibold ${showShortcutNumbers ? "text-emerald-600" : "text-slate-400"}`}>
+                      {showShortcutNumbers ? "On" : "Off"}
+                    </span>
                   </button>
 
                   <button
