@@ -495,9 +495,14 @@ export default function AIAssistant() {
                   {message.action && (
                     <div className="mt-3 space-y-2 border-t pt-2">
                       {message.action.diff_preview && (
-                        <pre className="max-h-48 overflow-auto rounded bg-muted p-2 text-[11px] font-mono">
-                          {message.action.diff_preview}
-                        </pre>
+                        <details className="text-xs">
+                          <summary className="cursor-pointer text-muted-foreground">
+                            Show code changes ({message.action.relative_path})
+                          </summary>
+                          <pre className="mt-2 max-h-48 overflow-auto rounded bg-muted p-2 text-[11px] font-mono">
+                            {message.action.diff_preview}
+                          </pre>
+                        </details>
                       )}
                       <div className="flex gap-2">
                         <button type="button" disabled={actionLoading !== null} onClick={() => void handleLinkAction(message.action!, 'confirm', message.id)} className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">
