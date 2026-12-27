@@ -184,8 +184,13 @@ export default function Sidebar({
   );
   const validOverlapQuery = useQuery({
     queryKey: ["valid-trajectory-overlap", projectId, overlapFirst?.object_id, overlapFirst?.start_frame, overlapFirst?.end_frame, overlapSecond?.object_id, overlapSecond?.start_frame, overlapSecond?.end_frame],
-    queryFn: () => getValidTrajectoryOverlap(Number(projectId), overlapFirst!, overlapSecond!),
-    enabled: Boolean(linkDialogOpen && rangesReady && selectedObjects.length === 2 && metadataOverlap && projectId),
+    queryFn: ({ signal }) => getValidTrajectoryOverlap(
+      Number(projectId),
+      { object_id: overlapFirst!.object_id, start_frame: overlapFirst!.start_frame!, end_frame: overlapFirst!.end_frame! },
+      { object_id: overlapSecond!.object_id, start_frame: overlapSecond!.start_frame!, end_frame: overlapSecond!.end_frame! },
+      signal,
+    ),
+    enabled: Boolean(rangesReady && selectedObjects.length === 2 && metadataOverlap && projectId),
     staleTime: 60_000,
   });
 
@@ -263,6 +268,7 @@ export default function Sidebar({
     selectedClipObject &&
     effectiveClipStart !== null &&
     effectiveClipEnd !== null &&
+    selectedClipObject.start_frame !== undefined &&
     selectedClipObjectEnd !== undefined &&
     effectiveClipStart >= selectedClipObject.start_frame &&
     effectiveClipEnd <= selectedClipObjectEnd
@@ -700,6 +706,7 @@ export default function Sidebar({
     const objectStart = selectedClipObject.start_frame;
     const objectEnd = selectedClipObject.end_frame ?? objectStart;
 
+    if (objectStart === undefined || objectEnd === undefined) return;
     if (rangeStart < objectStart || rangeEnd > objectEnd) {
       toast({
         title: "Invalid clip range",
@@ -1065,6 +1072,23 @@ export default function Sidebar({
               </div>
             );
           })}
+          {selectedObjects.length === 2 && (
+            <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs">
+              {!rangesReady || (metadataOverlap && validOverlapQuery.isLoading) ? (
+                <span className="text-slate-600">Checking overlapping frames…</span>
+              ) : metadataOverlap && validOverlapQuery.isError ? (
+                <span className="text-slate-600">Could not calculate overlapping frames.</span>
+              ) : !metadataOverlap || validOverlapQuery.data?.overlapCount === 0 ? (
+                <span className="font-medium text-emerald-700">
+                  Overlapping frames: 0 (no overlap — ready to link)
+                </span>
+              ) : (
+                <span className="font-medium text-amber-700">
+                  Overlapping frames: {validOverlapQuery.data?.overlapCount.toLocaleString()}
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         {clipStartFrame !== null && (

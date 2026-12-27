@@ -12,6 +12,7 @@ export async function getValidTrajectoryOverlap(
   projectId: number,
   first: TrajectoryRange,
   second: TrajectoryRange,
+  signal?: AbortSignal,
 ): Promise<ValidTrajectoryOverlap> {
   const start = Math.max(first.start_frame, second.start_frame);
   const end = Math.min(first.end_frame, second.end_frame);
@@ -26,8 +27,9 @@ export async function getValidTrajectoryOverlap(
   // Keep the exact calculation, but avoid serially waiting for every chunk.
   // A small concurrency limit prevents a long trajectory from flooding the API.
   for (let offset = 0; offset < chunks.length; offset += 4) {
+    if (signal?.aborted) break;
     const responses = await Promise.all(chunks.slice(offset, offset + 4).map(([chunkStart, chunkEnd]) =>
-      getFrameRangeData(projectId, chunkStart, chunkEnd),
+      getFrameRangeData(projectId, chunkStart, chunkEnd, signal),
     ));
     for (const data of responses) {
     for (const object of data?.objects ?? []) {
