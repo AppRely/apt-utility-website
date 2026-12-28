@@ -203,8 +203,7 @@ const ObjectRangesTimeline = ({
 
   const filteredObjects = useMemo(() => {
     return objects.filter(obj =>
-      (obj.start_frame >= minFrame && obj.start_frame <= maxFrame) ||
-      (obj.end_frame >= minFrame && obj.end_frame <= maxFrame)
+      obj.start_frame <= maxFrame && obj.end_frame >= minFrame
     );
   }, [objects, minFrame, maxFrame]);
 
@@ -290,16 +289,6 @@ const ObjectRangesTimeline = ({
             }
             return labels;
           })()}
-          {/* Use the same SVG coordinates for the playhead and frame markers. */}
-            <line
-              x1={frameToX(currentFrame)}
-              y1={compact ? 0 : padding.top}
-              x2={frameToX(currentFrame)}
-              y2={padding.top + chartHeight + (compact ? padding.bottom : 0)}
-              stroke="#ff3333"
-              strokeWidth={compact ? 2 : 1.5}
-              pointerEvents="none"
-            />
           {filteredObjects.map(obj => {
             const color = getObjectColor(obj.id);
             const showStart = obj.start_frame >= minFrame && obj.start_frame <= maxFrame;
@@ -340,6 +329,16 @@ const ObjectRangesTimeline = ({
               </g>
             );
           })}
+          {/* Keep the current-frame playhead visible over boundary markers. */}
+          <line
+            x1={frameToX(currentFrame)}
+            y1={compact ? 0 : padding.top}
+            x2={frameToX(currentFrame)}
+            y2={padding.top + chartHeight + (compact ? padding.bottom : 0)}
+            stroke="#ff3333"
+            strokeWidth={compact ? 2 : 1.5}
+            pointerEvents="none"
+          />
         </svg>
       </div>
     </div>
@@ -1346,7 +1345,17 @@ export default function DynamicVideo({
         N_frame: obj.N_frame,
         trk_len: obj.trk_len,
       };
-      if (!uniqueMap.has(normalized.id) || normalized.end_frame > uniqueMap.get(normalized.id)!.end_frame) {
+      const existing = uniqueMap.get(normalized.id);
+      const normalizedLength = normalized.end_frame - normalized.start_frame;
+      const existingLength = existing ? existing.end_frame - existing.start_frame : -1;
+      // A range request can return the same ID more than once while windows
+      // are merged. Prefer the complete/longest absolute lifecycle; do not
+      // let a later partial record replace the object's true start frame.
+      if (
+        !existing ||
+        normalizedLength > existingLength ||
+        (normalizedLength === existingLength && normalized.start_frame < existing.start_frame)
+      ) {
         uniqueMap.set(normalized.id, normalized);
       }
     }
@@ -1786,7 +1795,8 @@ export default function DynamicVideo({
     timelineAbortRef.current?.abort();
     const controller = new AbortController();
     timelineAbortRef.current = controller;
-    if (loaded?.key !== key) setTimelinePoints([]);
+    // Retain the previous chart while the next window loads during keyboard
+    // navigation; replacing it with an empty array causes marker flicker.
     // Request roughly 1.5× the visible range: 100 visible frames requests
     // about 150 frames, while 1000 requests about 1500.
     const buffer = Math.max(1, Math.round(halfWindow * 0.25));
@@ -1832,7 +1842,13 @@ export default function DynamicVideo({
       id: object.id,
       start_frame: object.start_frame,
       end_frame: object.end_frame,
-    }));
+    })).filter(object =>
+      Number.isInteger(object.id) &&
+      Number.isFinite(object.start_frame) &&
+      Number.isFinite(object.end_frame) &&
+      object.start_frame >= 0 &&
+      object.end_frame >= object.start_frame
+    );
   }, [uniqueIdsData]);
   const displayedClipStart = isBulkSelectionActive ? bulkSelection.captureStart : clipStartFrame;
   const clipDisplayEnd = (isBulkSelectionActive ? bulkSelection.captureEnd : clipEndFrame) ?? currentFrame;
@@ -4680,12 +4696,6 @@ export default function DynamicVideo({
             onPointerUp={handleTimelineResizeEnd}
             onPointerCancel={handleTimelineResizeEnd}
             onDoubleClick={resetTimelineHeight}
-            onKeyDown={(event) => {
-              if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-              event.preventDefault();
-              const change = event.key === "ArrowUp" ? 16 : -16;
-              setTimelineHeight((current) => clampTimelineHeight(current + change));
-            }}
             className="group relative h-2 w-full shrink-0 touch-none cursor-row-resize bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
             <div className="absolute left-1/2 top-1/2 h-1 w-16 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-300 transition-colors group-hover:bg-slate-500" />
