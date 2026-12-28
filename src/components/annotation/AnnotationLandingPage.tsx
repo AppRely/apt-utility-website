@@ -322,7 +322,7 @@ export default function AnnotationLandingPage() {
     sessionStorage.setItem("video_storage_path", project.video_storage_path);
     sessionStorage.setItem("trk_storage_path", project.trk_storage_path);
 
-    router.push("/dashboard");
+      router.push(`/project/${project.project_id}`);
   };
 
   const renderDateTime = (value: unknown) => {

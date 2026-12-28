@@ -25,7 +25,7 @@ import { getFrameRangeData } from "@/lib/api/getFrameRangeData";
 import { undoAction, redoAction } from "@/lib/api/undoRedo";
 import { getActivityLogs } from "@/lib/api/getActivityLogs";
 import { getTimelineData } from "@/lib/api/getTimelineData";
-import { getUniqueIdsData, UniqueIdsResponse, UniqueIdObject } from "@/lib/api/getUniqueIdsData";
+import { getAllUniqueIdsData, getUniqueIdsData, UniqueIdsResponse, UniqueIdObject } from "@/lib/api/getUniqueIdsData";
 import { exportTrk } from "@/lib/api/exportTrk";
 import {
   getTrajectoryClipSuggestions,
@@ -696,6 +696,7 @@ export default function DynamicVideo({
   const loadedRangesKeyRef = useRef<Set<string>>(new Set());
 
   const [uniqueIdsData, setUniqueIdsData] = useState<UniqueIdsResponse | null>(null);
+  const [markerRanges, setMarkerRanges] = useState<UniqueIdsResponse | null>(null);
   const [isLoadingUnique, setIsLoadingUnique] = useState(false);
   const pendingEndMatchObjectRef = useRef<number | null>(null);
   const nextFrameLinkMatchesRef = useRef<{
@@ -712,6 +713,20 @@ export default function DynamicVideo({
   const isBulkSelectionActive = bulkSelection.active && bulkSelection.projectId === Number(projectId);
   const isBulkLinkActive = isBulkSelectionActive && bulkSelection.mode === 'link';
   const [bulkOverlapDialog, setBulkOverlapDialog] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!projectId) {
+      setMarkerRanges(null);
+      return;
+    }
+    const controller = new AbortController();
+    getAllUniqueIdsData(Number(projectId), controller.signal)
+      .then(setMarkerRanges)
+      .catch(error => {
+        if (!controller.signal.aborted) console.error("[Marker ranges] Fetch error:", error);
+      });
+    return () => controller.abort();
+  }, [projectId]);
 
   useEffect(() => {
     if (!isBulkLinkActive || !bulkSelection.error?.toLowerCase().includes('overlap')) return;
@@ -1838,7 +1853,7 @@ export default function DynamicVideo({
   );
 
   const fullVideoRangeObjects = useMemo(() => {
-    return (uniqueIdsData?.data?.objects ?? []).map(object => ({
+    return (markerRanges?.data?.objects ?? []).map(object => ({
       id: object.id,
       start_frame: object.start_frame,
       end_frame: object.end_frame,
@@ -1849,7 +1864,7 @@ export default function DynamicVideo({
       object.start_frame >= 0 &&
       object.end_frame >= object.start_frame
     );
-  }, [uniqueIdsData]);
+  }, [markerRanges]);
   const displayedClipStart = isBulkSelectionActive ? bulkSelection.captureStart : clipStartFrame;
   const clipDisplayEnd = (isBulkSelectionActive ? bulkSelection.captureEnd : clipEndFrame) ?? currentFrame;
   const clipRangeMin = displayedClipStart === null ? null : Math.min(displayedClipStart, clipDisplayEnd);
@@ -3636,8 +3651,10 @@ export default function DynamicVideo({
           break;
       }
     };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
+    // Capture navigation keys before focused timeline controls can consume
+    // them. Editable fields and dialogs are still excluded above.
+    window.addEventListener("keydown", handler, true);
+    return () => window.removeEventListener("keydown", handler, true);
   }, [video, togglePlayPause, handleSkip, handleFrameStep, handleZoomIn, handleZoomOut, selectedObjects, handleFrameJump, handleBreakNavigationJump, safeToast, mounted, autoPanEnabled, openUniqueIdsPopup, openConfusionPopup, objectsInCurrentFrame, objectPage, totalPages, pageSize, selectObjectForSlot, bboxScale, clipStartFrame, setClipStartFrame, setClipEndFrame, currentFrame, projectId, loadLinkingSuggestions, nextFrameLinkMatches, setSelectedObjects, areTrajectoryGapsLoading, trajectoryGaps, uniqueIdsData, toggleShortcutNumbers]);
 
   // shortcutMap based on currentPageObjects
