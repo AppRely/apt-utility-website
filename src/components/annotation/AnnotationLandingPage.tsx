@@ -469,13 +469,22 @@ export default function AnnotationLandingPage() {
         className="flex min-h-0 flex-1 flex-col items-center px-4 sm:px-6"
       >
         <div className="flex w-full max-w-7xl shrink-0 flex-wrap items-center justify-between gap-3 pt-4 pb-3">
-          <div className="text-left">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
-              APT TRACKING EDITOR
-            </h1>
-            <p className="mt-0.5 text-sm font-normal text-slate-500">
-              To get started with your annotation project
-            </p>
+          <div className="flex items-center gap-3 text-left">
+            <Image
+              src="/images/landingPageIcon.svg"
+              alt="Annotation Icon"
+              className="shrink-0"
+              width={44}
+              height={44}
+            />
+            <div>
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+                APT TRACKING EDITOR
+              </h1>
+              <p className="mt-0.5 text-sm font-normal text-slate-500">
+                To get started with your annotation project
+              </p>
+            </div>
           </div>
 
           <Button
