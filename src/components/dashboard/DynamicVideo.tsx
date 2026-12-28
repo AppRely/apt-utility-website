@@ -3094,6 +3094,7 @@ export default function DynamicVideo({
     // ===== NEW: General category with Refresh =====
     { category: "General", items: [
       { action: "Refresh Data", key: "Ctrl+R" },
+      { action: "Toggle AI Assistant", key: "Q" },
       { action: "Undo", key: "Ctrl+Z" },
       { action: "Redo", key: "Ctrl+Y / Ctrl+Shift+Z" },
     ] },

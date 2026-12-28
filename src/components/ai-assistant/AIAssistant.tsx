@@ -151,6 +151,8 @@ function renderMessageContent(content: string): ReactNode {
 
 export default function AIAssistant() {
   const [isOpen, setIsOpen] = useState(false);
+  const [panelSize, setPanelSize] = useState({ width: 520, height: 600 });
+  const resizingRef = useRef<'corner' | 'left' | 'top' | false>(false);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [messages, setMessages] = useState<Message[]>([welcomeMessage]);
@@ -192,13 +194,61 @@ export default function AIAssistant() {
     if (!id) { id = crypto.randomUUID(); window.localStorage.setItem('apt-ai-client-id', id); }
     clientId.current = id;
     conversationId.current = window.localStorage.getItem('apt-ai-conversation-id');
+    setIsOpen(window.localStorage.getItem('apt-ai-open') === 'true');
+    const savedSize = window.localStorage.getItem('apt-ai-panel-size');
+    if (savedSize) {
+      try {
+        const parsed = JSON.parse(savedSize);
+        if (Number.isFinite(parsed.width) && Number.isFinite(parsed.height)) {
+          setPanelSize({ width: parsed.width, height: parsed.height });
+        }
+      } catch {
+        // Ignore invalid persisted panel dimensions.
+      }
+    }
     void refreshApiStatus();
   }, []);
   useEffect(() => {
+    window.localStorage.setItem('apt-ai-panel-size', JSON.stringify(panelSize));
+  }, [panelSize]);
+  useEffect(() => {
+    const handleMove = (event: PointerEvent) => {
+      if (!resizingRef.current) return;
+      const width = Math.min(Math.max(window.innerWidth - event.clientX - 16, 320), window.innerWidth * 0.9);
+      if (resizingRef.current === 'left') {
+        setPanelSize(current => ({ ...current, width }));
+        return;
+      }
+      const height = Math.min(Math.max(window.innerHeight - event.clientY - 16, 400), window.innerHeight * 0.9);
+      if (resizingRef.current === 'top') {
+        setPanelSize(current => ({ ...current, height }));
+        return;
+      }
+      setPanelSize({ width, height });
+    };
+    const handleUp = () => { resizingRef.current = false; };
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    return () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+    };
+  }, []);
+  useEffect(() => {
     const handleShortcut = (event: globalThis.KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.matches('input, textarea, select, [contenteditable="true"]')) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'b') {
         event.preventDefault();
         setIsSidebarOpen((open) => !open);
+      }
+      if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'q') {
+        event.preventDefault();
+        setIsOpen((open) => {
+          const next = !open;
+          window.localStorage.setItem('apt-ai-open', String(next));
+          return next;
+        });
       }
     };
     window.addEventListener('keydown', handleShortcut);
@@ -245,7 +295,12 @@ export default function AIAssistant() {
     }
     await loadConversations();
   }
-  useEffect(() => { if (isOpen) void loadConversations(); }, [isOpen]);
+  useEffect(() => {
+    if (!isOpen) return;
+    window.localStorage.setItem('apt-ai-open', 'true');
+    void loadConversations();
+    if (conversationId.current) void openConversation(conversationId.current);
+  }, [isOpen]);
   useEffect(() => {
     if (!isOpen) return;
     void refreshApiStatus();
@@ -432,7 +487,36 @@ export default function AIAssistant() {
   return (
     <div className="absolute bottom-4 right-4 z-50 flex flex-col items-end gap-3">
       {isOpen && (
-        <section className={`${isExpanded ? 'h-[min(800px,calc(100vh-5rem))] w-[min(960px,calc(100vw-2rem))]' : 'h-[min(600px,calc(100vh-7rem))] w-[min(520px,calc(100vw-2rem))]'} flex flex-col overflow-hidden rounded-xl border bg-background shadow-2xl`} aria-label="APT AI Assistant">
+        <section
+          className="relative flex flex-col overflow-hidden rounded-xl border bg-background shadow-2xl"
+          style={{ width: `${panelSize.width}px`, height: `${panelSize.height}px`, maxWidth: '100%', maxHeight: '100%' }}
+          aria-label="APT AI Assistant"
+        >
+          <div
+            role="separator"
+            aria-label="Resize AI Assistant"
+            onPointerDown={(event) => { event.preventDefault(); resizingRef.current = 'corner'; }}
+            className="absolute left-0 top-0 z-10 h-5 w-5 cursor-nwse-resize"
+            title="Drag to resize"
+          />
+          <div
+            role="separator"
+            aria-label="Resize AI Assistant width"
+            onPointerDown={(event) => { event.preventDefault(); resizingRef.current = 'left'; }}
+            className="group absolute left-0 top-5 bottom-5 z-10 w-2 cursor-ew-resize"
+            title="Drag to resize width"
+          >
+            <span className="absolute left-0.5 top-1/2 h-12 w-1 -translate-y-1/2 rounded-full bg-slate-400/0 transition-colors group-hover:bg-slate-400/70" />
+          </div>
+          <div
+            role="separator"
+            aria-label="Resize AI Assistant height"
+            onPointerDown={(event) => { event.preventDefault(); resizingRef.current = 'top'; }}
+            className="group absolute left-5 right-5 top-0 z-10 h-2 cursor-ns-resize"
+            title="Drag to resize height"
+          >
+            <span className="absolute left-1/2 top-0.5 h-1 w-12 -translate-x-1/2 rounded-full bg-slate-400/0 transition-colors group-hover:bg-slate-400/70" />
+          </div>
           <header className="flex items-center justify-between bg-primary px-4 py-3 text-primary-foreground">
             <div className="flex items-center gap-2">
               <Bot className="h-5 w-5" aria-hidden="true" />
@@ -440,13 +524,13 @@ export default function AIAssistant() {
               {apiStatus === 'connected' && <span className="rounded-full bg-emerald-400/20 px-2 py-0.5 text-[10px] font-medium text-emerald-100">Claude Connected</span>}
             </div>
             <div className="flex items-center gap-1">
-              <button type="button" onClick={() => setIsExpanded((expanded) => !expanded)} className="rounded-md p-1 hover:bg-primary-foreground/15" aria-label={isExpanded ? 'Shrink assistant' : 'Expand assistant'} title={isExpanded ? 'Shrink' : 'Expand'}>
+              <button type="button" onClick={() => setIsExpanded((expanded) => { const next = !expanded; setPanelSize(next ? { width: 960, height: 800 } : { width: 520, height: 600 }); return next; })} className="rounded-md p-1 hover:bg-primary-foreground/15" aria-label={isExpanded ? 'Shrink assistant' : 'Expand assistant'} title={isExpanded ? 'Shrink' : 'Expand'}>
                 {isExpanded ? <Minimize2 className="h-4 w-4" aria-hidden="true" /> : <Maximize2 className="h-4 w-4" aria-hidden="true" />}
               </button>
               <Link href="/ai-settings" target="_blank" rel="noopener noreferrer" className="rounded-md p-1 hover:bg-primary-foreground/15" aria-label="AI Settings" title="AI Settings">
                 <Settings className="h-4 w-4" aria-hidden="true" />
               </Link>
-              <button type="button" onClick={() => setIsOpen(false)} className="rounded-md p-1 hover:bg-primary-foreground/15" aria-label="Close assistant">
+              <button type="button" onClick={() => { setIsOpen(false); window.localStorage.setItem('apt-ai-open', 'false'); }} className="rounded-md p-1 hover:bg-primary-foreground/15" aria-label="Close assistant">
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
@@ -607,7 +691,7 @@ export default function AIAssistant() {
         </section>
       )}
 
-      <button type="button" onClick={() => setIsOpen((open) => !open)} className="flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" aria-label={isOpen ? 'Close APT AI Assistant' : 'Open APT AI Assistant'}>
+      <button type="button" onClick={() => setIsOpen((open) => { const next = !open; window.localStorage.setItem('apt-ai-open', String(next)); return next; })} className="flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" aria-label={isOpen ? 'Close APT AI Assistant' : 'Open APT AI Assistant'}>
         {isOpen ? <X className="h-6 w-6" aria-hidden="true" /> : <MessageCircle className="h-6 w-6" aria-hidden="true" />}
       </button>
     </div>
