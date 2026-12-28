@@ -15,5 +15,9 @@ export default function ProjectPage() {
     setReady(true);
   }, [params.projectId]);
 
-  return ready ? <MainFrames /> : null;
+  return ready ? (
+    <div className="flex h-screen select-none flex-col overflow-hidden bg-[#F8F9FB] font-sans">
+      <MainFrames />
+    </div>
+  ) : null;
 }
