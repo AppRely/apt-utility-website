@@ -2,6 +2,7 @@
 import { coordinatesInsideRectangle } from "@/lib/bulkSelection";
 import { useBulkLinkStore } from "@/store/bulkLinkStore";
 import React, { useState, useRef, useEffect, useCallback, useMemo, useLayoutEffect } from "react";
+import Link from "next/link";
 import Image from "next/image";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/Button";
@@ -13,7 +14,7 @@ import { BulkLinkOverlapDialog } from "@/components/dashboard/BulkLinkOverlapDia
 import { Loader2 } from "lucide-react";
 import {
   Play, Pause, SkipBack, SkipForward, Clock, ChevronRight,
-  ZoomIn, ZoomOut, Undo, Redo, Target, RefreshCw, Palette, Lightbulb,
+  ZoomIn, ZoomOut, Undo, Redo, Target, RefreshCw, Palette, Lightbulb, KeyRound,
 } from "lucide-react";
 import {
   Stage, Layer, Image as KonvaImage, Text, Circle, Group, Rect, Line,
@@ -55,6 +56,7 @@ import {
   NEXT_LINK_START_THRESHOLD_FRAMES,
 } from "@/lib/trajectoryLinking";
 import { getObjectColor as getSharedObjectColor } from "@/lib/objectColors";
+import { isEditableTarget } from "@/utils/isEditableTarget";
 import { Annotation, TrajectoryFrame, TrajectoryMap, SelectedObjectProps } from "@/types";
 import {
   LineChart, Line as RechartsLine, XAxis, YAxis, CartesianGrid, ResponsiveContainer,
@@ -2866,6 +2868,7 @@ export default function DynamicVideo({
   useEffect(() => {
     if (!mounted) return;
     const handler = (e: KeyboardEvent) => {
+      if (isEditableTarget(e.target)) return;
       const isDialogOpen = sessionStorage.getItem("dialogOpen") === "true";
       if (isDialogOpen) {return;}
       if (e.ctrlKey && e.key === "z" && canUndo) { e.preventDefault(); undoMutation.mutate(); }
@@ -2879,6 +2882,7 @@ export default function DynamicVideo({
   useEffect(() => {
     if (!mounted) return;
     const handler = (e: KeyboardEvent) => {
+      if (isEditableTarget(e.target)) return;
       const isDialogOpen = sessionStorage.getItem("dialogOpen") === "true";
       if (isDialogOpen) return;
       // Check for Ctrl+R (or Cmd+R on Mac)
@@ -3001,6 +3005,7 @@ export default function DynamicVideo({
   useEffect(() => {
     if (!mounted) return;
     const keydownHandler = (e: KeyboardEvent) => {
+      if (isEditableTarget(e.target)) return;
       const isDialogOpen = sessionStorage.getItem("dialogOpen") === "true";
       if (isDialogOpen) { return; }
       const activeEl = document.activeElement;
@@ -3185,6 +3190,7 @@ export default function DynamicVideo({
   useEffect(() => {
     if (!mounted) return;
     const handler = (e: KeyboardEvent) => {
+      if (isEditableTarget(e.target)) return;
       const isDialogOpen = sessionStorage.getItem("dialogOpen") === "true";
       if (isDialogOpen) {return;}
       if (!video) return;
@@ -3639,7 +3645,7 @@ export default function DynamicVideo({
                           const isSelectedMatch = selectedObjects[1]?.object_id === suggestion.object_id;
                           return (
                             <button
-                              key={suggestion.object_id}
+                          key={`${suggestion.object_id}-${index}`}
                               type="button"
                               aria-label={`Select object ${suggestion.object_id} as Object 2`}
                               aria-pressed={isSelectedMatch}
@@ -4380,6 +4386,16 @@ export default function DynamicVideo({
                     <span>🔀</span>
                     <span>Confusion</span>
                   </button>
+
+                  <Link
+                    href="/ai-settings"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium hover:bg-slate-100 transition-all text-slate-700"
+                  >
+                    <KeyRound className="h-4 w-4" />
+                    <span>Connect Claude</span>
+                  </Link>
                 </div>
               )}
             </div>
