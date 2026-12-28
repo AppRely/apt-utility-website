@@ -1248,12 +1248,28 @@ export default function DynamicVideo({
     });
   }, [annotationMap, bulkSelection, bulkSelectionRect, currentFrame, isBulkSelectionActive, mapX, mapY, projectId, uniqueIdsData]);
 
+  const isValidTrajectoryRange = useCallback(
+    (start?: number | null, end?: number | null): start is number =>
+      typeof start === "number" &&
+      Number.isInteger(start) &&
+      typeof end === "number" &&
+      Number.isInteger(end) &&
+      start <= end,
+    []
+  );
+
   // Numeric shortcuts apply only to objects whose transformed bounding box is
   // currently visible after zooming and panning the stage.
   const objectsInCurrentFrame = useMemo(() => {
+    const rangesById = uniqueIdsData?.data?.objects
+      ? new Map(uniqueIdsData.data.objects.map(object => [Number(object.id), object]))
+      : null;
     const objects: { id: number; color: string }[] = [];
     for (const anno of annotationMap.values()) {
       if (anno.frame_id !== currentFrame || anno.coordinates.length === 0) continue;
+
+      const knownRange = rangesById?.get(anno.object_id);
+      if (knownRange && !isValidTrajectoryRange(knownRange.start_frame, knownRange.end_frame)) continue;
 
       const transformedXs = anno.coordinates.map(([x]) => stagePos.x + mapX(x) * stageScale.x);
       const transformedYs = anno.coordinates.map(([, y]) => stagePos.y + mapY(y) * stageScale.y);
@@ -1266,7 +1282,7 @@ export default function DynamicVideo({
       if (isVisible) objects.push({ id: anno.object_id, color: getObjectColor(anno.object_id) });
     }
     return objects.sort((a, b) => a.id - b.id);
-  }, [annotationMap, currentFrame, getObjectColor, mapX, mapY, stageHeight, stagePos.x, stagePos.y, stageScale.x, stageScale.y, stageWidth]);
+  }, [annotationMap, currentFrame, getObjectColor, isValidTrajectoryRange, mapX, mapY, stageHeight, stagePos.x, stagePos.y, stageScale.x, stageScale.y, stageWidth, uniqueIdsData]);
 
   const visibleObjectIdsKey = useMemo(
     () => objectsInCurrentFrame.map(object => object.id).join(","),
@@ -2672,13 +2688,23 @@ export default function DynamicVideo({
       { projectId: Number(projectId), objectId, frameId: currentFrame },
       {
         onSuccess: (meta) => {
+          const startFrame = meta?.data?.start_frame;
+          const endFrame = meta?.data?.end_frame;
+          if (!isValidTrajectoryRange(startFrame, endFrame)) {
+            safeToast({
+              title: `Object ${objectId} has no valid trajectory data`,
+              variant: "destructive",
+              duration: 2000,
+            });
+            return;
+          }
           setSelectedObjects(prev => {
             const newSelection = [...prev];
             newSelection[slotIndex] = {
               object_id: objectId,
               frame_id: currentFrame,
-              start_frame: meta.data.start_frame,
-              end_frame: meta.data.end_frame,
+              start_frame: startFrame,
+              end_frame: endFrame,
               is_inside: meta.data.is_inside,
             };
             return newSelection.slice(0, 2);
@@ -2688,7 +2714,7 @@ export default function DynamicVideo({
         onError: () => safeToast({ title: `Failed to select object ${objectId}`, variant: "destructive", duration: 1500 })
       }
     );
-  }, [selectedObjects, projectId, currentFrame, objectMutation, setSelectedObjects, autoPanEnabled, currentZoom, panToSelectedObject, safeToast]);
+  }, [selectedObjects, projectId, currentFrame, objectMutation, setSelectedObjects, autoPanEnabled, currentZoom, panToSelectedObject, safeToast, isValidTrajectoryRange]);
 
   useEffect(() => {
     if (mounted && annotationsReady) panToSelectedObject();
