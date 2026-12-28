@@ -322,7 +322,7 @@ export default function AnnotationLandingPage() {
     sessionStorage.setItem("video_storage_path", project.video_storage_path);
     sessionStorage.setItem("trk_storage_path", project.trk_storage_path);
 
-    router.push("/dashboard");
+      router.push(`/project/${project.project_id}`);
   };
 
   const renderDateTime = (value: unknown) => {
@@ -466,42 +466,49 @@ export default function AnnotationLandingPage() {
       {/* LANDING CONTENT */}
       <main
         data-system-guide="landing-home"
-        className="flex min-h-0 flex-1 flex-col items-center text-center"
+        className="flex min-h-0 flex-1 flex-col items-center px-4 sm:px-6"
       >
-        <h1 className="shrink-0 pt-10 text-[24px] font-bold text-black">
-          APT TRACKING SYSTEM
-        </h1>
+        <div className="flex w-full max-w-7xl shrink-0 flex-wrap items-center justify-between gap-3 pt-4 pb-3">
+          <div className="flex items-center gap-3 text-left">
+            <Image
+              src="/images/landingPageIcon.svg"
+              alt="Annotation Icon"
+              className="shrink-0"
+              width={44}
+              height={44}
+            />
+            <div>
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+                APT TRACKING EDITOR
+              </h1>
+              <p className="mt-0.5 text-sm font-normal text-slate-500">
+                To get started with your annotation project
+              </p>
+            </div>
+          </div>
 
-        <Image
-          src="/images/landingPageIcon.svg"
-          alt="Annotation Icon"
-          className="shrink-0"
-          width={125}
-          height={125}
-        />
-
-        <p className="shrink-0 text-[#7B7B7B] text-[24px] font-normal pt-2 pb-3">
-          To get started with your annotation project
-        </p>
-
-        <Button
-          data-system-guide="create-project"
-          size={null}
-          onClick={() => setModalOpen(true)}
-          className="shrink-0 bg-[#3B46A0] hover:bg-[#3B46A0] text-[20px] font-normal px-7 py-[11px]"
-        >
-          <Image
-            src="/images/create.svg"
-            alt="Create Icon"
-            width={18}
-            height={18}
-          />
-          Create a new Project
-        </Button>
+          <Button
+            data-system-guide="create-project"
+            size={null}
+            onClick={() => setModalOpen(true)}
+            className="shrink-0 rounded-md bg-[#3B46A0] px-5 py-2.5 text-sm font-medium shadow-sm hover:bg-[#323C8C]"
+          >
+            <Image
+              src="/images/create.svg"
+              alt="Create Icon"
+              width={16}
+              height={16}
+            />
+            Create a new Project
+          </Button>
+        </div>
 
         {/* PROJECT TABLE */}
-        <section data-system-guide="project-list" className="flex min-h-0 flex-1 flex-col w-[85%] mx-auto bg-white shadow rounded-md p-10 mb-5 mt-14 overflow-hidden">
-          <div className="mb-5 flex shrink-0 flex-wrap items-center justify-between gap-4">
+        <section
+          data-system-guide="project-list"
+          className="mb-4 flex min-h-0 w-full max-w-7xl flex-1 flex-col overflow-hidden rounded-lg border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5"
+        >
+          <div className="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-3">
             <div className="relative w-full sm:max-w-md">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
               <Input
@@ -548,13 +555,13 @@ export default function AnnotationLandingPage() {
               }
             />
           ) : (
-            <div className="min-h-0 flex-1 overflow-auto rounded-sm">
+            <div className="min-h-0 flex-1 overflow-auto rounded-md border border-slate-100">
               {renderTable(visibleProjects)}
             </div>
           )}
 
           {!isError && (
-            <div className="mt-5 flex shrink-0 items-center justify-center gap-3">
+            <div className="mt-3 flex shrink-0 items-center justify-center gap-3">
               <Button
                 type="button"
                 variant="outline"

@@ -25,7 +25,7 @@ import { getFrameRangeData } from "@/lib/api/getFrameRangeData";
 import { undoAction, redoAction } from "@/lib/api/undoRedo";
 import { getActivityLogs } from "@/lib/api/getActivityLogs";
 import { getTimelineData } from "@/lib/api/getTimelineData";
-import { getUniqueIdsData, UniqueIdsResponse, UniqueIdObject } from "@/lib/api/getUniqueIdsData";
+import { getAllUniqueIdsData, getUniqueIdsData, UniqueIdsResponse, UniqueIdObject } from "@/lib/api/getUniqueIdsData";
 import { exportTrk } from "@/lib/api/exportTrk";
 import {
   getTrajectoryClipSuggestions,
@@ -203,8 +203,7 @@ const ObjectRangesTimeline = ({
 
   const filteredObjects = useMemo(() => {
     return objects.filter(obj =>
-      (obj.start_frame >= minFrame && obj.start_frame <= maxFrame) ||
-      (obj.end_frame >= minFrame && obj.end_frame <= maxFrame)
+      obj.start_frame <= maxFrame && obj.end_frame >= minFrame
     );
   }, [objects, minFrame, maxFrame]);
 
@@ -290,16 +289,6 @@ const ObjectRangesTimeline = ({
             }
             return labels;
           })()}
-          {/* Use the same SVG coordinates for the playhead and frame markers. */}
-            <line
-              x1={frameToX(currentFrame)}
-              y1={compact ? 0 : padding.top}
-              x2={frameToX(currentFrame)}
-              y2={padding.top + chartHeight + (compact ? padding.bottom : 0)}
-              stroke="#ff3333"
-              strokeWidth={compact ? 2 : 1.5}
-              pointerEvents="none"
-            />
           {filteredObjects.map(obj => {
             const color = getObjectColor(obj.id);
             const showStart = obj.start_frame >= minFrame && obj.start_frame <= maxFrame;
@@ -340,6 +329,16 @@ const ObjectRangesTimeline = ({
               </g>
             );
           })}
+          {/* Keep the current-frame playhead visible over boundary markers. */}
+          <line
+            x1={frameToX(currentFrame)}
+            y1={compact ? 0 : padding.top}
+            x2={frameToX(currentFrame)}
+            y2={padding.top + chartHeight + (compact ? padding.bottom : 0)}
+            stroke="#ff3333"
+            strokeWidth={compact ? 2 : 1.5}
+            pointerEvents="none"
+          />
         </svg>
       </div>
     </div>
@@ -697,6 +696,7 @@ export default function DynamicVideo({
   const loadedRangesKeyRef = useRef<Set<string>>(new Set());
 
   const [uniqueIdsData, setUniqueIdsData] = useState<UniqueIdsResponse | null>(null);
+  const [markerRanges, setMarkerRanges] = useState<UniqueIdsResponse | null>(null);
   const [isLoadingUnique, setIsLoadingUnique] = useState(false);
   const pendingEndMatchObjectRef = useRef<number | null>(null);
   const nextFrameLinkMatchesRef = useRef<{
@@ -713,6 +713,20 @@ export default function DynamicVideo({
   const isBulkSelectionActive = bulkSelection.active && bulkSelection.projectId === Number(projectId);
   const isBulkLinkActive = isBulkSelectionActive && bulkSelection.mode === 'link';
   const [bulkOverlapDialog, setBulkOverlapDialog] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!projectId) {
+      setMarkerRanges(null);
+      return;
+    }
+    const controller = new AbortController();
+    getAllUniqueIdsData(Number(projectId), controller.signal)
+      .then(setMarkerRanges)
+      .catch(error => {
+        if (!controller.signal.aborted) console.error("[Marker ranges] Fetch error:", error);
+      });
+    return () => controller.abort();
+  }, [projectId]);
 
   useEffect(() => {
     if (!isBulkLinkActive || !bulkSelection.error?.toLowerCase().includes('overlap')) return;
@@ -1248,12 +1262,28 @@ export default function DynamicVideo({
     });
   }, [annotationMap, bulkSelection, bulkSelectionRect, currentFrame, isBulkSelectionActive, mapX, mapY, projectId, uniqueIdsData]);
 
+  const isValidTrajectoryRange = useCallback(
+    (start?: number | null, end?: number | null): start is number =>
+      typeof start === "number" &&
+      Number.isInteger(start) &&
+      typeof end === "number" &&
+      Number.isInteger(end) &&
+      start <= end,
+    []
+  );
+
   // Numeric shortcuts apply only to objects whose transformed bounding box is
   // currently visible after zooming and panning the stage.
   const objectsInCurrentFrame = useMemo(() => {
+    const rangesById = uniqueIdsData?.data?.objects
+      ? new Map(uniqueIdsData.data.objects.map(object => [Number(object.id), object]))
+      : null;
     const objects: { id: number; color: string }[] = [];
     for (const anno of annotationMap.values()) {
       if (anno.frame_id !== currentFrame || anno.coordinates.length === 0) continue;
+
+      const knownRange = rangesById?.get(anno.object_id);
+      if (knownRange && !isValidTrajectoryRange(knownRange.start_frame, knownRange.end_frame)) continue;
 
       const transformedXs = anno.coordinates.map(([x]) => stagePos.x + mapX(x) * stageScale.x);
       const transformedYs = anno.coordinates.map(([, y]) => stagePos.y + mapY(y) * stageScale.y);
@@ -1266,7 +1296,7 @@ export default function DynamicVideo({
       if (isVisible) objects.push({ id: anno.object_id, color: getObjectColor(anno.object_id) });
     }
     return objects.sort((a, b) => a.id - b.id);
-  }, [annotationMap, currentFrame, getObjectColor, mapX, mapY, stageHeight, stagePos.x, stagePos.y, stageScale.x, stageScale.y, stageWidth]);
+  }, [annotationMap, currentFrame, getObjectColor, isValidTrajectoryRange, mapX, mapY, stageHeight, stagePos.x, stagePos.y, stageScale.x, stageScale.y, stageWidth, uniqueIdsData]);
 
   const visibleObjectIdsKey = useMemo(
     () => objectsInCurrentFrame.map(object => object.id).join(","),
@@ -1330,7 +1360,17 @@ export default function DynamicVideo({
         N_frame: obj.N_frame,
         trk_len: obj.trk_len,
       };
-      if (!uniqueMap.has(normalized.id) || normalized.end_frame > uniqueMap.get(normalized.id)!.end_frame) {
+      const existing = uniqueMap.get(normalized.id);
+      const normalizedLength = normalized.end_frame - normalized.start_frame;
+      const existingLength = existing ? existing.end_frame - existing.start_frame : -1;
+      // A range request can return the same ID more than once while windows
+      // are merged. Prefer the complete/longest absolute lifecycle; do not
+      // let a later partial record replace the object's true start frame.
+      if (
+        !existing ||
+        normalizedLength > existingLength ||
+        (normalizedLength === existingLength && normalized.start_frame < existing.start_frame)
+      ) {
         uniqueMap.set(normalized.id, normalized);
       }
     }
@@ -1770,7 +1810,8 @@ export default function DynamicVideo({
     timelineAbortRef.current?.abort();
     const controller = new AbortController();
     timelineAbortRef.current = controller;
-    if (loaded?.key !== key) setTimelinePoints([]);
+    // Retain the previous chart while the next window loads during keyboard
+    // navigation; replacing it with an empty array causes marker flicker.
     // Request roughly 1.5× the visible range: 100 visible frames requests
     // about 150 frames, while 1000 requests about 1500.
     const buffer = Math.max(1, Math.round(halfWindow * 0.25));
@@ -1812,12 +1853,18 @@ export default function DynamicVideo({
   );
 
   const fullVideoRangeObjects = useMemo(() => {
-    return (uniqueIdsData?.data?.objects ?? []).map(object => ({
+    return (markerRanges?.data?.objects ?? []).map(object => ({
       id: object.id,
       start_frame: object.start_frame,
       end_frame: object.end_frame,
-    }));
-  }, [uniqueIdsData]);
+    })).filter(object =>
+      Number.isInteger(object.id) &&
+      Number.isFinite(object.start_frame) &&
+      Number.isFinite(object.end_frame) &&
+      object.start_frame >= 0 &&
+      object.end_frame >= object.start_frame
+    );
+  }, [markerRanges]);
   const displayedClipStart = isBulkSelectionActive ? bulkSelection.captureStart : clipStartFrame;
   const clipDisplayEnd = (isBulkSelectionActive ? bulkSelection.captureEnd : clipEndFrame) ?? currentFrame;
   const clipRangeMin = displayedClipStart === null ? null : Math.min(displayedClipStart, clipDisplayEnd);
@@ -2672,13 +2719,23 @@ export default function DynamicVideo({
       { projectId: Number(projectId), objectId, frameId: currentFrame },
       {
         onSuccess: (meta) => {
+          const startFrame = meta?.data?.start_frame;
+          const endFrame = meta?.data?.end_frame;
+          if (!isValidTrajectoryRange(startFrame, endFrame)) {
+            safeToast({
+              title: `Object ${objectId} has no valid trajectory data`,
+              variant: "destructive",
+              duration: 2000,
+            });
+            return;
+          }
           setSelectedObjects(prev => {
             const newSelection = [...prev];
             newSelection[slotIndex] = {
               object_id: objectId,
               frame_id: currentFrame,
-              start_frame: meta.data.start_frame,
-              end_frame: meta.data.end_frame,
+              start_frame: startFrame,
+              end_frame: endFrame,
               is_inside: meta.data.is_inside,
             };
             return newSelection.slice(0, 2);
@@ -2688,7 +2745,7 @@ export default function DynamicVideo({
         onError: () => safeToast({ title: `Failed to select object ${objectId}`, variant: "destructive", duration: 1500 })
       }
     );
-  }, [selectedObjects, projectId, currentFrame, objectMutation, setSelectedObjects, autoPanEnabled, currentZoom, panToSelectedObject, safeToast]);
+  }, [selectedObjects, projectId, currentFrame, objectMutation, setSelectedObjects, autoPanEnabled, currentZoom, panToSelectedObject, safeToast, isValidTrajectoryRange]);
 
   useEffect(() => {
     if (mounted && annotationsReady) panToSelectedObject();
@@ -3022,10 +3079,37 @@ export default function DynamicVideo({
 
   const [showShortcutModal, setShowShortcutModal] = useState(false);
   const [showObjectSelection, setShowObjectSelection] = useState(false);
+  const [showShortcutNumbers, setShowShortcutNumbers] = useState(true);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("apt.showShortcutNumbers");
+      if (saved === "false") setShowShortcutNumbers(false);
+    } catch {
+      // Ignore storage access failures in restricted environments.
+    }
+  }, []);
+
+  const toggleShortcutNumbers = useCallback(() => {
+    setShowShortcutNumbers((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("apt.showShortcutNumbers", String(next));
+      } catch {
+        // Ignore storage access failures in restricted environments.
+      }
+      safeToast({
+        title: next ? "Shortcut numbers shown" : "Shortcut numbers hidden",
+        duration: 1200,
+      });
+      return next;
+    });
+  }, [safeToast]);
   const shortcuts = [
     // ===== NEW: General category with Refresh =====
     { category: "General", items: [
       { action: "Refresh Data", key: "Ctrl+R" },
+      { action: "Toggle AI Assistant", key: "Q" },
       { action: "Undo", key: "Ctrl+Z" },
       { action: "Redo", key: "Ctrl+Y / Ctrl+Shift+Z" },
     ] },
@@ -3054,6 +3138,7 @@ export default function DynamicVideo({
       { action: "Toggle BBox Scale 3×", key: "Z" },
       { action: "Toggle Skeleton", key: "K" },
       { action: "Toggle Suggestions", key: "Y" },
+      { action: "Toggle Shortcut Numbers", key: "H" },
     ] },
     { category: "Selection", items: [
       { action: "Select as first object", key: "0-9" },
@@ -3558,11 +3643,19 @@ export default function DynamicVideo({
           break;
         case "Slash": e.preventDefault(); setShowShortcutModal(prev => !prev); break;
         case "KeyO": e.preventDefault(); setShowObjectSelection(prev => !prev); break;
+        case "KeyH":
+          if (!e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+            e.preventDefault();
+            toggleShortcutNumbers();
+          }
+          break;
       }
     };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [video, togglePlayPause, handleSkip, handleFrameStep, handleZoomIn, handleZoomOut, selectedObjects, handleFrameJump, handleBreakNavigationJump, safeToast, mounted, autoPanEnabled, openUniqueIdsPopup, openConfusionPopup, objectsInCurrentFrame, objectPage, totalPages, pageSize, selectObjectForSlot, bboxScale, clipStartFrame, setClipStartFrame, setClipEndFrame, currentFrame, projectId, loadLinkingSuggestions, nextFrameLinkMatches, setSelectedObjects, areTrajectoryGapsLoading, trajectoryGaps, uniqueIdsData]);
+    // Capture navigation keys before focused timeline controls can consume
+    // them. Editable fields and dialogs are still excluded above.
+    window.addEventListener("keydown", handler, true);
+    return () => window.removeEventListener("keydown", handler, true);
+  }, [video, togglePlayPause, handleSkip, handleFrameStep, handleZoomIn, handleZoomOut, selectedObjects, handleFrameJump, handleBreakNavigationJump, safeToast, mounted, autoPanEnabled, openUniqueIdsPopup, openConfusionPopup, objectsInCurrentFrame, objectPage, totalPages, pageSize, selectObjectForSlot, bboxScale, clipStartFrame, setClipStartFrame, setClipEndFrame, currentFrame, projectId, loadLinkingSuggestions, nextFrameLinkMatches, setSelectedObjects, areTrajectoryGapsLoading, trajectoryGaps, uniqueIdsData, toggleShortcutNumbers]);
 
   // shortcutMap based on currentPageObjects
   const shortcutMap = useMemo(() => {
@@ -3846,7 +3939,7 @@ export default function DynamicVideo({
                   const boxTop = (minY + maxY) / 2 - (boxHeight / 2) * bboxScale - 5;
                   const labelBottom = boxTop - getBBoxStrokeWidth() / 2 - getLabelOffset();
                   const shortcutKey = shortcutMap.get(a.object_id);
-                  const labelText = `${a.object_id}${!isPlaying && shortcutKey ? ` : (${shortcutKey})` : ''}`;
+                  const labelText = `${a.object_id}${!isPlaying && showShortcutNumbers && shortcutKey ? ` : (${shortcutKey})` : ''}`;
 
                   const mappedCoords = a.coordinates.map(([x, y]) => ({
                     x: mapX(x),
@@ -4370,6 +4463,21 @@ export default function DynamicVideo({
                   </button>
 
                   <button
+                    data-system-guide="menu-shortcut-numbers"
+                    onClick={toggleShortcutNumbers}
+                    aria-pressed={showShortcutNumbers}
+                    className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium hover:bg-slate-100 transition-all text-slate-700"
+                  >
+                    <span className="flex items-center gap-3">
+                      <span>#</span>
+                      <span>Shortcut Numbers (H)</span>
+                    </span>
+                    <span className={`text-xs font-semibold ${showShortcutNumbers ? "text-emerald-600" : "text-slate-400"}`}>
+                      {showShortcutNumbers ? "On" : "Off"}
+                    </span>
+                  </button>
+
+                  <button
                     data-system-guide="menu-shortcuts"
                     onClick={() => setShowShortcutModal(true)}
                     className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium hover:bg-slate-100 transition-all text-slate-700"
@@ -4606,12 +4714,6 @@ export default function DynamicVideo({
             onPointerUp={handleTimelineResizeEnd}
             onPointerCancel={handleTimelineResizeEnd}
             onDoubleClick={resetTimelineHeight}
-            onKeyDown={(event) => {
-              if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-              event.preventDefault();
-              const change = event.key === "ArrowUp" ? 16 : -16;
-              setTimelineHeight((current) => clampTimelineHeight(current + change));
-            }}
             className="group relative h-2 w-full shrink-0 touch-none cursor-row-resize bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
             <div className="absolute left-1/2 top-1/2 h-1 w-16 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-300 transition-colors group-hover:bg-slate-500" />

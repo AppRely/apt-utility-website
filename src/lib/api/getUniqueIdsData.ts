@@ -33,6 +33,32 @@ export const getUniqueIdsData = async (
   return fetchUniqueIdsRange(projectId, startFrame, endFrame, signal);
 };
 
+/** Fetch project-wide lifecycle bounds for the boundary-marker timeline. */
+export const getAllUniqueIdsData = async (
+  projectId: number,
+  signal?: AbortSignal,
+): Promise<UniqueIdsResponse> => {
+  const response = await fetch(`${API_BASE}/api/v1/videos/${projectId}/unique-ids/`, {
+    method: "GET",
+    cache: "no-store",
+    signal,
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || data?.status !== "success" || !data?.data?.objects) {
+    throw new Error(data?.message || `Failed to fetch project object ranges (HTTP ${response.status})`);
+  }
+  return {
+    ...data,
+    data: {
+      ...data.data,
+      objects: data.data.objects.map((object: UniqueIdObject & { object_id?: number }) => ({
+        ...object,
+        id: object.object_id ?? object.id,
+      })),
+    },
+  } as UniqueIdsResponse;
+};
+
 const fetchUniqueIdsRange = async (
   projectId: number,
   startFrame: number,
