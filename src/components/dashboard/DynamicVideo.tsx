@@ -498,8 +498,8 @@ export default function DynamicVideo({
       return;
     }
     const selected = selectedObjects.length === 1 ? selectedObjects[0] : null;
-    if (!selected || !projectId) {
-      safeToast({ title: "Select one trajectory", description: "Select an object before filling trajectory gaps.", variant: "destructive", duration: 2000 });
+    if (!selected || !projectId || selected.start_frame === undefined) {
+      safeToast({ title: "Select one trajectory", description: "Select an object with valid trajectory data before filling trajectory gaps.", variant: "destructive", duration: 2000 });
       return;
     }
 
@@ -776,7 +776,8 @@ export default function DynamicVideo({
   }, [linkSuggestionSource, isBulkLinkActive, bulkSelection.selectionOrder, uniqueIdsData]);
 
   useEffect(() => {
-    if (!isBulkLinkActive || !projectId || bulkSelection.busy || linkSuggestionSource?.end_frame === undefined) {
+    const sourceEndFrame = linkSuggestionSource?.end_frame;
+    if (!isBulkLinkActive || !projectId || bulkSelection.busy || !linkSuggestionSource || sourceEndFrame === undefined) {
       if (!isBulkLinkActive) bulkCandidateRequestRef.current = null;
       return;
     }
@@ -795,14 +796,14 @@ export default function DynamicVideo({
       })));
     }
     if (currentFrame < (source.start_frame ?? 0)) return;
-    const requestKey = `${source.object_id}:${source.start_frame}:${source.end_frame}:${currentFrame < source.end_frame ? 'prefetch' : 'promote'}`;
+    const requestKey = `${source.object_id}:${source.start_frame}:${sourceEndFrame}:${currentFrame < sourceEndFrame ? 'prefetch' : 'promote'}`;
     if (bulkCandidateRequestRef.current === requestKey) return;
     bulkCandidateRequestRef.current = requestKey;
     void getBulkLinkCandidates(projectId, {
       source_object_id: source.object_id,
-      source_end_frame: source.end_frame,
-      search_start_frame: source.end_frame + 1,
-      search_end_frame: source.end_frame + 20,
+      source_end_frame: sourceEndFrame,
+      search_start_frame: sourceEndFrame + 1,
+      search_end_frame: sourceEndFrame + 20,
       limit: 5,
     }).then(candidates => {
       const state = useBulkLinkStore.getState();
@@ -811,11 +812,11 @@ export default function DynamicVideo({
         start_frame: candidate.start_frame,
         end_frame: candidate.end_frame,
       })));
-      if (currentFrame < source.end_frame) {
+      if (currentFrame < sourceEndFrame) {
         return;
       }
       const best = candidates.find(candidate => {
-        if (candidate.start_frame < source.end_frame + 1) return false;
+        if (candidate.start_frame < sourceEndFrame + 1) return false;
         const rectangle = useBulkLinkStore.getState().rectangle;
         if (!rectangle) return true;
         const annotation = Array.from(annotationMap.values()).find(item =>
@@ -860,7 +861,7 @@ export default function DynamicVideo({
       // If the backend is temporarily unavailable, use only the frontend
       // candidate that starts after this segment ends. Never link an earlier
       // range back into the chain.
-      const fallback = nextFrameLinkMatches.find(candidate => candidate.start_frame >= source.end_frame + 1);
+      const fallback = nextFrameLinkMatches.find(candidate => candidate.start_frame >= sourceEndFrame + 1);
       if (!fallback) {
         return;
       }
@@ -4460,21 +4461,6 @@ export default function DynamicVideo({
                   >
                     <span>📋</span>
                     <span>Object Selection</span>
-                  </button>
-
-                  <button
-                    data-system-guide="menu-shortcut-numbers"
-                    onClick={toggleShortcutNumbers}
-                    aria-pressed={showShortcutNumbers}
-                    className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium hover:bg-slate-100 transition-all text-slate-700"
-                  >
-                    <span className="flex items-center gap-3">
-                      <span>#</span>
-                      <span>Shortcut Numbers (H)</span>
-                    </span>
-                    <span className={`text-xs font-semibold ${showShortcutNumbers ? "text-emerald-600" : "text-slate-400"}`}>
-                      {showShortcutNumbers ? "On" : "Off"}
-                    </span>
                   </button>
 
                   <button

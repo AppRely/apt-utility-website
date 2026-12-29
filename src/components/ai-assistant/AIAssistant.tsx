@@ -108,7 +108,8 @@ async function readAssistantStream(response: Response, onActivity: (event: Activ
     if (done) break;
   }
   if (buffer.trim()) processBlock(buffer);
-  if (streamError) throw new Error(streamError.error || streamError.response || 'The assistant could not process that request.');
+  const resolvedStreamError = streamError as AssistantResponse | null;
+  if (resolvedStreamError) throw new Error(resolvedStreamError.error || resolvedStreamError.response || 'The assistant could not process that request.');
   if (!finalData) throw new Error('The assistant did not return a final response.');
   return finalData;
 }
