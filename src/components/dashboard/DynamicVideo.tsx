@@ -715,20 +715,6 @@ export default function DynamicVideo({
   const [bulkOverlapDialog, setBulkOverlapDialog] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!projectId) {
-      setMarkerRanges(null);
-      return;
-    }
-    const controller = new AbortController();
-    getAllUniqueIdsData(Number(projectId), controller.signal)
-      .then(setMarkerRanges)
-      .catch(error => {
-        if (!controller.signal.aborted) console.error("[Marker ranges] Fetch error:", error);
-      });
-    return () => controller.abort();
-  }, [projectId]);
-
-  useEffect(() => {
     if (!isBulkLinkActive || !bulkSelection.error?.toLowerCase().includes('overlap')) return;
     video?.pause();
     setIsPlaying(false);
@@ -1780,6 +1766,20 @@ export default function DynamicVideo({
     window.addEventListener("operationComplete", handleOperationComplete);
     return () => window.removeEventListener("operationComplete", handleOperationComplete);
   }, []);
+
+  useEffect(() => {
+    if (!projectId) {
+      setMarkerRanges(null);
+      return;
+    }
+    const controller = new AbortController();
+    getAllUniqueIdsData(Number(projectId), controller.signal)
+      .then(setMarkerRanges)
+      .catch(error => {
+        if (!controller.signal.aborted) console.error("[Marker ranges] Fetch error:", error);
+      });
+    return () => controller.abort();
+  }, [projectId, refreshKey]);
 
   const timelineObjects = useMemo(() => {
     if (!bulkSelection.active || bulkSelection.projectId !== Number(projectId)) return selectedObjects;
