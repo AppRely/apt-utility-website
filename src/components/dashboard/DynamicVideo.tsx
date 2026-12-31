@@ -2605,10 +2605,10 @@ export default function DynamicVideo({
     setCurrentZoom(ns);
     showZoomIndicator();
   }, [stageScale.x, handleResetZoom, showZoomIndicator]);
-  // Auto‑pan (never overrides user zoom; only pans when already zoomed in)
+  // Auto‑pan (never overrides user zoom; only pans when already zoomed in, and never during bulk selection)
   const panToSelectedObject = useCallback(() => {
     if (focusedAnimalFrameRef.current === currentFrame) return;
-    if (!autoPanEnabled || selectedObjects.length === 0 || isDragging || isPanMode) return;
+    if (!autoPanEnabled || isBulkSelectionActive || selectedObjects.length === 0 || isDragging || isPanMode) return;
     if (currentZoom <= 1.1) return;
     if (!stageRef.current || !video || stageWidth <= 0 || stageHeight <= 0) return;
     const selectedIds = new Set(selectedObjects.map(object => object.object_id));
@@ -2660,7 +2660,7 @@ export default function DynamicVideo({
       if (Math.abs(targetStageX - currentStageX) < tolerance && Math.abs(targetStageY - currentStageY) < tolerance) return;
       setStagePos({ x: targetStageX, y: targetStageY });
     }
-  }, [selectedObjects, currentFrame, annotationMap, autoPanEnabled, isDragging, isPanMode, video, offsetX, offsetY, scale, stageWidth, stageHeight, currentZoom]);
+  }, [selectedObjects, currentFrame, annotationMap, autoPanEnabled, isBulkSelectionActive, isDragging, isPanMode, video, offsetX, offsetY, scale, stageWidth, stageHeight, currentZoom]);
 
   const handleBreakNavigationJump = useCallback((targetFrame: number) => {
     handleFrameJump(targetFrame);

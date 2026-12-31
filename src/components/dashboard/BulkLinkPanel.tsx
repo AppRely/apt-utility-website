@@ -187,10 +187,15 @@ export function BulkLinkPanel({ projectId, videoColorTheme, onSuccess, onDeleteS
       <TrajectoryTable title="Rejected" items={state.rejected.map(id => state.resolvedRanges[id] ?? { object_id: id, start_frame: 0, end_frame: 0 })} tone="rejected" reasons={state.rejectedReasons} onAdd={state.mode === 'link' ? state.addRejectedToSelected : undefined} busy={state.busy} videoColorTheme={videoColorTheme} />
       {state.pending.length > 0 && <p role="status" className="text-xs mt-2">Loading…</p>}
       {state.error && !state.error.toLowerCase().includes('overlap') && <p role="alert" className="mt-2 text-sm text-red-700">{state.error}</p>}
-      <Button className="mt-3 w-full" disabled={state.capturePhase !== 'ready' || state.objects.length < (state.mode === 'delete' ? 1 : 2) || state.pending.length > 0 || state.busy}
-        onClick={submitBulkAction}>
-        {state.busy ? (state.mode === 'delete' ? 'Deleting…' : 'Linking…') : `${state.mode === 'delete' ? 'Delete' : 'Link'} ${state.objects.length} objects (Enter)`}
-      </Button>
+      <div className="mt-3 flex gap-2">
+        <Button type="button" variant="outline" className="shrink-0" disabled={state.busy} onClick={() => state.reset()}>
+          Cancel
+        </Button>
+        <Button className="min-w-0 flex-1" disabled={state.capturePhase !== 'ready' || state.objects.length < (state.mode === 'delete' ? 1 : 2) || state.pending.length > 0 || state.busy}
+          onClick={submitBulkAction}>
+          {state.busy ? (state.mode === 'delete' ? 'Deleting…' : 'Linking…') : `${state.mode === 'delete' ? 'Delete' : 'Link'} ${state.objects.length} objects (Enter)`}
+        </Button>
+      </div>
     </section>}
   </div>;
 }
