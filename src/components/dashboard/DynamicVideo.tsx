@@ -2605,10 +2605,11 @@ export default function DynamicVideo({
     setCurrentZoom(ns);
     showZoomIndicator();
   }, [stageScale.x, handleResetZoom, showZoomIndicator]);
-  // Auto‑pan
+  // Auto‑pan (never overrides user zoom; only pans when already zoomed in)
   const panToSelectedObject = useCallback(() => {
     if (focusedAnimalFrameRef.current === currentFrame) return;
     if (!autoPanEnabled || selectedObjects.length === 0 || isDragging || isPanMode) return;
+    if (currentZoom <= 1.1) return;
     if (!stageRef.current || !video || stageWidth <= 0 || stageHeight <= 0) return;
     const selectedIds = new Set(selectedObjects.map(object => object.object_id));
     const visibleAnnotations = Array.from(annotationMap.values()).filter(
@@ -2616,48 +2617,19 @@ export default function DynamicVideo({
     );
     if (visibleAnnotations.length === 0) return;
 
+    let stageObjX: number;
+    let stageObjY: number;
     if (selectedObjects.length === 2 && visibleAnnotations.length === 2) {
-      // Fit both complete object boxes, rather than following either ID alone.
-      const bounds = visibleAnnotations.map(annotation => {
-        const xs = annotation.coordinates.map(([x]) => offsetX + x * scale);
-        const ys = annotation.coordinates.map(([, y]) => offsetY + y * scale);
-        const minX = Math.min(...xs), maxX = Math.max(...xs);
-        const minY = Math.min(...ys), maxY = Math.max(...ys);
-        const centerX = (minX + maxX) / 2, centerY = (minY + maxY) / 2;
-        const halfWidth = (maxX - minX) * Math.max(1, bboxScale) / 2 + 5;
-        const halfHeight = (maxY - minY) * Math.max(1, bboxScale) / 2 + 5;
-        return { left: centerX - halfWidth, right: centerX + halfWidth,
-          top: centerY - halfHeight, bottom: centerY + halfHeight };
-      });
-      const left = Math.min(...bounds.map(box => box.left));
-      const right = Math.max(...bounds.map(box => box.right));
-      const top = Math.min(...bounds.map(box => box.top));
-      const bottom = Math.max(...bounds.map(box => box.bottom));
-      const marginX = Math.min(80, stageWidth * 0.15);
-      const marginY = Math.min(80, stageHeight * 0.15);
-      const fitZoom = Math.max(1, Math.min(10,
-        (stageWidth - 2 * marginX) / (right - left),
-        (stageHeight - 2 * marginY) / (bottom - top)));
-      const targetPos = {
-        x: stageWidth / 2 - (left + right) / 2 * fitZoom,
-        y: stageHeight / 2 - (top + bottom) / 2 * fitZoom,
-      };
-      setStageScale(previous => previous.x === fitZoom && previous.y === fitZoom
-        ? previous : { x: fitZoom, y: fitZoom });
-      setCurrentZoom(fitZoom);
-      setStagePos(previous => previous.x === targetPos.x && previous.y === targetPos.y
-        ? previous : targetPos);
-      return;
+      const xs = visibleAnnotations.flatMap(a => a.coordinates.map(([x]) => offsetX + x * scale));
+      const ys = visibleAnnotations.flatMap(a => a.coordinates.map(([, y]) => offsetY + y * scale));
+      stageObjX = (Math.min(...xs) + Math.max(...xs)) / 2;
+      stageObjY = (Math.min(...ys) + Math.max(...ys)) / 2;
+    } else {
+      const [objX, objY] = visibleAnnotations[0].coordinates[0];
+      stageObjX = offsetX + objX * scale;
+      stageObjY = offsetY + objY * scale;
     }
 
-    // If only one selected object exists in this frame, follow it without
-    // zooming in on the missing object's last known position.
-    if (currentZoom <= 1.1) return;
-    const currentAnnotation = visibleAnnotations[0];
-    const objX = currentAnnotation.coordinates[0][0];
-    const objY = currentAnnotation.coordinates[0][1];
-    const stageObjX = offsetX + objX * scale;
-    const stageObjY = offsetY + objY * scale;
     const stage = stageRef.current;
     const currentStageX = stage.x();
     const currentStageY = stage.y();
@@ -2688,7 +2660,7 @@ export default function DynamicVideo({
       if (Math.abs(targetStageX - currentStageX) < tolerance && Math.abs(targetStageY - currentStageY) < tolerance) return;
       setStagePos({ x: targetStageX, y: targetStageY });
     }
-  }, [selectedObjects, currentFrame, annotationMap, autoPanEnabled, isDragging, isPanMode, video, offsetX, offsetY, scale, stageWidth, stageHeight, currentZoom, bboxScale]);
+  }, [selectedObjects, currentFrame, annotationMap, autoPanEnabled, isDragging, isPanMode, video, offsetX, offsetY, scale, stageWidth, stageHeight, currentZoom]);
 
   const handleBreakNavigationJump = useCallback((targetFrame: number) => {
     handleFrameJump(targetFrame);
