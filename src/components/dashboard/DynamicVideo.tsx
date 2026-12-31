@@ -3686,15 +3686,13 @@ export default function DynamicVideo({
             ref={videoContainerRef}
             className="relative flex items-center justify-center w-full bg-black rounded-lg flex-1 min-h-0 overflow-hidden"
           >
-            <div className="absolute top-2 left-2 z-50 text-xs">
-              <div className="rounded bg-black/80 px-2 py-1 font-mono text-green-400">
-                FPS: {stableFpsRef.current} | Frame: {currentFrame} | Time: {currentTime.toFixed(3)}s
-                {pendingFrameVisual !== null && ` | PENDING: ${pendingFrameVisual}`}
-                {isLoadingAnnotations && " | LOADING"}
-                {autoPanEnabled && selectedObjects.length > 0 && (selectedObjects.length === 2 || currentZoom > 1.1) && " | AUTO-PAN"}
-                {bboxScale !== 1 && ` | BBox ${bboxScale}×`}
-                {autoInterpolation && " | AUTO-INTERP"}
-                {isSeekingRef.current && " | SEEKING"}
+            <div className="absolute top-2 left-2 z-50 text-[11px]">
+              <div className="rounded bg-black/80 px-1.5 py-0.5 font-mono text-green-400">
+                <span>Frame: {currentFrame} | Time: {currentTime.toFixed(3)}s</span>
+                {isSeekingRef.current && <span className="text-amber-300"> | seeking frame</span>}
+                {(isLoadingAnnotations || pendingFrameVisual !== null) && (
+                  <span className="text-sky-300"> | fetching data</span>
+                )}
               </div>
               {showSuggestions && !isBulkSelectionActive && linkingSuggestions &&
                 currentFrame >= linkingSuggestions.breakStart &&
